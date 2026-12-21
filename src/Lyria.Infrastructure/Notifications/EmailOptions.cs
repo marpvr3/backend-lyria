@@ -55,4 +55,46 @@ public sealed class EmailOptions
     /// Nombre visible del remitente.
     /// </summary>
     public string FromName { get; set; } = "Lyria";
+
+    /// <summary>
+    /// Tiempo máximo de espera de cada operación SMTP, en segundos.
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// Devuelve las claves de configuración que faltan o están incompletas, sin sus valores.
+    /// </summary>
+    /// <remarks>
+    /// Usuario y contraseña son opcionales en conjunto (un relé interno puede no exigirlos),
+    /// pero definir solo uno de los dos es un error: sin usuario la autenticación se omite y
+    /// proveedores como Gmail rechazan el envío.
+    /// </remarks>
+    public IReadOnlyList<string> GetMissingSettings()
+    {
+        List<string> missing = [];
+
+        if (string.IsNullOrWhiteSpace(SmtpHost))
+        {
+            missing.Add($"{SectionName}:{nameof(SmtpHost)}");
+        }
+
+        if (string.IsNullOrWhiteSpace(FromAddress))
+        {
+            missing.Add($"{SectionName}:{nameof(FromAddress)}");
+        }
+
+        bool hasUsername = !string.IsNullOrWhiteSpace(Username);
+        bool hasPassword = !string.IsNullOrWhiteSpace(Password);
+
+        if (hasUsername && !hasPassword)
+        {
+            missing.Add($"{SectionName}:{nameof(Password)}");
+        }
+        else if (hasPassword && !hasUsername)
+        {
+            missing.Add($"{SectionName}:{nameof(Username)}");
+        }
+
+        return missing;
+    }
 }

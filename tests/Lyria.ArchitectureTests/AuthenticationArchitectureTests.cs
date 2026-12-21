@@ -391,9 +391,11 @@ public partial class AuthenticationArchitectureTests
 
         Assert.True(routing > 0);
         Assert.True(routing < cors);
-        Assert.True(cors < rateLimiter);
-        Assert.True(rateLimiter < authentication);
-        Assert.True(authentication < authorization);
+        Assert.True(cors < authentication);
+        // Entrega 8.2.2: el limitador va DESPUES de la autenticacion (limite por persona autenticada) y antes de la
+        // autorizacion.
+        Assert.True(authentication < rateLimiter);
+        Assert.True(rateLimiter < authorization);
         Assert.True(authorization < controllers);
     }
 

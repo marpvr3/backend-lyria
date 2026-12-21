@@ -9,7 +9,6 @@ internal sealed class UserConfiguration
 {
     public void Configure(EntityTypeBuilder<User> builder)
     {
-        builder.ToTable("Usuarios");
 
         builder.HasKey(u => u.Id)
             .HasName("PK_Usuarios");
@@ -76,6 +75,14 @@ internal sealed class UserConfiguration
             .HasColumnName("EmailVerificado")
             .IsRequired();
 
+        // Versión de seguridad (ver User.SecurityVersion). El incremento no pasa por la entidad: lo hace de forma
+        // atómica UserSessionInvalidator; la restricción impide valores negativos aunque se escriba por otra vía.
+        builder.Property(u => u.SecurityVersion)
+            .HasColumnName("VersionSeguridad")
+            .HasDefaultValue(0)
+            .ValueGeneratedNever()
+            .IsRequired();
+
         builder.Property(u => u.LastLoginAtUtc)
             .HasColumnName("UltimaConexion")
             .HasColumnType("datetime2")
@@ -90,6 +97,10 @@ internal sealed class UserConfiguration
             .HasColumnName("FechaActualizacion")
             .HasColumnType("datetime2")
             .IsRequired(false);
+
+        builder.ToTable(
+            "Usuarios",
+            table => table.HasCheckConstraint("CK_Usuarios_VersionSeguridad", "[VersionSeguridad] >= 0"));
 
         builder.Ignore(u => u.DomainEvents);
     }

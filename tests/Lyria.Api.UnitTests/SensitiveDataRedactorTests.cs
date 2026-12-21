@@ -16,6 +16,19 @@ public class SensitiveDataRedactorTests
         Assert.DoesNotContain("secret123", result);
     }
 
+    [Theory]
+    [InlineData("currentPassword")]
+    [InlineData("newPassword")]
+    public void Redact_CurrentAndNewPassword_ReturnsRedacted(string key)
+    {
+        string json = $$"""{"{{key}}":"Clave-Muy-Secreta-9","other":"x"}""";
+
+        string? result = SensitiveDataRedactor.Redact(json);
+
+        Assert.Contains("***REDACTED***", result);
+        Assert.DoesNotContain("Clave-Muy-Secreta-9", result);
+    }
+
     [Fact]
     public void Redact_Token_ReturnsRedacted()
     {

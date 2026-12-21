@@ -3,6 +3,7 @@ using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.Authentication;
+using Lyria.Domain.Permissions;
 using Lyria.Domain.Users;
 
 namespace Lyria.Application.Features.Users.GetCurrent;
@@ -17,6 +18,7 @@ namespace Lyria.Application.Features.Users.GetCurrent;
 /// </remarks>
 public sealed class GetCurrentUserQueryHandler(
     ICurrentUser currentUser,
+    IPermissionEvaluator evaluator,
     IUserReadService readService)
     : IQueryHandler<GetCurrentUserQuery, Result<CurrentUserResponse>>
 {
@@ -27,6 +29,14 @@ public sealed class GetCurrentUserQueryHandler(
         UserId? userId = currentUser.UserId;
 
         if (userId is null)
+        {
+            return Result.Failure<CurrentUserResponse>(
+                AuthenticationErrors.NotAuthenticated());
+        }
+
+        // La cuenta debe estar activa: una cuenta suspendida, eliminada o sin verificar con un token vigente
+        // recibe el mismo 401, sin revelar su estado. La decision la toma el motor de autorizacion.
+        if (!await IsActiveOwnerAsync(userId.Value, cancellationToken))
         {
             return Result.Failure<CurrentUserResponse>(
                 AuthenticationErrors.NotAuthenticated());
@@ -52,4 +62,9 @@ public sealed class GetCurrentUserQueryHandler(
             user.Status,
             user.IsEmailVerified));
     }
+
+    private async Task<bool> IsActiveOwnerAsync(UserId userId, CancellationToken cancellationToken) =>
+        await evaluator.EvaluateAsync(
+            new AccessRequirement(PermissionCodes.ProfilesReadOwn, AuthorizationTarget.ForOwner(userId)),
+            cancellationToken) == AuthorizationOutcome.Allowed;
 }

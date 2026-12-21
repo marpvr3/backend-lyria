@@ -23,6 +23,16 @@ public sealed partial class User : AggregateRoot<UserId>, IAuditableEntity
     public string? PhotoUrl { get; private set; }
     public UserStatus Status { get; private set; }
     public bool IsEmailVerified { get; private set; }
+
+    /// <summary>
+    /// Versión de seguridad de la cuenta. Empieza en 0 y solo puede AUMENTAR: cada evento que invalida las
+    /// sesiones emitidas hasta ese momento (suspender o eliminar la cuenta, y en el futuro cambiar la
+    /// contraseña o el correo) la incrementa en una unidad. Los access tokens llevan la versión vigente al
+    /// emitirse (<c>sv</c>) y dejan de ser válidos cuando deja de coincidir. No tiene setter público: solo el
+    /// mecanismo transaccional de invalidación de sesiones la modifica (incremento atómico en la base de datos,
+    /// sin lecturas obsoletas ni incrementos perdidos), y la base de datos rechaza valores negativos.
+    /// </summary>
+    public int SecurityVersion { get; private set; }
     public DateTime? LastLoginAtUtc { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
@@ -115,12 +125,40 @@ public sealed partial class User : AggregateRoot<UserId>, IAuditableEntity
         PhotoUrl = normalizedPhotoUrl;
     }
 
+    /// <summary>
+    /// Cambia el correo SIN haberlo verificado: un correo distinto deja de estar verificado (no hereda el estado del
+    /// anterior). Solo lo usa la operación administrativa, que permanece contenida; el cambio propio usa
+    /// <see cref="ConfirmEmailChange"/> tras demostrar el control del nuevo correo.
+    /// </summary>
     public void ChangeEmail(string email)
     {
         string normalizedEmail = NormalizeEmail(email);
         ValidateEmail(normalizedEmail);
 
+        if (!string.Equals(Email, normalizedEmail, StringComparison.Ordinal))
+        {
+            IsEmailVerified = false;
+        }
+
         Email = normalizedEmail;
+    }
+
+    /// <summary>
+    /// Aplica un cambio de correo cuyo control ya se demostró (código recibido en el nuevo correo): actualiza el correo
+    /// y lo deja verificado. Debe invocarse únicamente desde la confirmación transaccional del cambio.
+    /// </summary>
+    public void ConfirmEmailChange(string newEmail)
+    {
+        string normalizedEmail = NormalizeEmail(newEmail);
+        ValidateEmail(normalizedEmail);
+
+        if (string.Equals(Email, normalizedEmail, StringComparison.Ordinal))
+        {
+            throw new UserException("El nuevo correo debe ser distinto del actual.");
+        }
+
+        Email = normalizedEmail;
+        IsEmailVerified = true;
     }
 
     public void ChangePasswordHash(string passwordHash)

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Features.BranchSchedules;
 using Lyria.Domain.Establishments;
@@ -17,6 +18,8 @@ namespace Lyria.Api.FunctionalTests;
 public class BranchSchedulesControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     private static readonly Guid BranchIdGuid = Guid.Parse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
 
@@ -38,7 +41,7 @@ public class BranchSchedulesControllerTests
         var scheduleRepository = new FakeBranchScheduleRepository();
         var scheduleReadService = new FakeBranchScheduleReadService(BranchIdGuid);
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -51,64 +54,14 @@ public class BranchSchedulesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentBranchRepository>(branchRepository);
                 services.AddSingleton<IBranchScheduleRepository>(scheduleRepository);
                 services.AddSingleton<IBranchScheduleReadService>(scheduleReadService);
             });
-        }).CreateClient();
-    }
-
-    [Fact]
-    public async Task Get_Weekly_Returns200()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/schedules",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal(BranchIdGuid.ToString(), doc.RootElement.GetProperty("branchId").GetString());
-        Assert.True(doc.RootElement.GetProperty("schedules").GetArrayLength() > 0);
-    }
-
-    [Fact]
-    public async Task Get_Weekly_ReturnsGroupedData()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/schedules",
-            TestContext.Current.CancellationToken);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        var schedules = doc.RootElement.GetProperty("schedules");
-        Assert.Equal(7, schedules.GetArrayLength());
-
-        int firstDay = schedules[0].GetProperty("dayOfWeek").GetInt32();
-        int lastDay = schedules[schedules.GetArrayLength() - 1].GetProperty("dayOfWeek").GetInt32();
-        Assert.Equal(1, firstDay);
-        Assert.Equal(7, lastDay);
-    }
-
-    [Fact]
-    public async Task Get_Weekly_BranchNotFound_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.NewGuid()}/schedules",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_Weekly_EmptyBranchId_Returns400()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.Empty}/schedules",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     [Fact]
@@ -215,31 +168,6 @@ public class BranchSchedulesControllerTests
     }
 
     [Fact]
-    public async Task Get_Today_Returns200()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/schedules/today",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.TryGetProperty("dayOfWeek", out _));
-        Assert.True(doc.RootElement.TryGetProperty("dayName", out _));
-    }
-
-    [Fact]
-    public async Task Get_Today_BranchNotFound_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.NewGuid()}/schedules/today",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
     public async Task Delete_Returns405()
     {
         var response = await _client.DeleteAsync(
@@ -297,6 +225,75 @@ public class BranchSchedulesControllerTests
     }
 
     // Fake implementations
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_GetWeekly_ReturnsTheBranchAndItsSchedules()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSchedulesController>(
+            _factory, c => c.GetWeekly(BranchIdGuid, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal(BranchIdGuid.ToString(), outcome.Json.GetProperty("branchId").GetString());
+        Assert.True(outcome.Json.GetProperty("schedules").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task Contract_GetWeekly_ReturnsTheSevenDaysGroupedAndOrdered()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSchedulesController>(
+            _factory, c => c.GetWeekly(BranchIdGuid, Token));
+
+        System.Text.Json.JsonElement schedules = outcome.Json.GetProperty("schedules");
+
+        Assert.Equal(7, schedules.GetArrayLength());
+        Assert.Equal(1, schedules[0].GetProperty("dayOfWeek").GetInt32());
+        Assert.Equal(7, schedules[schedules.GetArrayLength() - 1].GetProperty("dayOfWeek").GetInt32());
+    }
+
+    [Fact]
+    public async Task Contract_GetWeekly_UnknownBranch_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSchedulesController>(
+            _factory, c => c.GetWeekly(Guid.NewGuid(), Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
+    [Fact]
+    public async Task Contract_GetWeekly_EmptyBranchId_Answers400()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSchedulesController>(
+            _factory, c => c.GetWeekly(Guid.Empty, Token));
+
+        Assert.Equal(400, outcome.Status);
+    }
+
+    [Fact]
+    public async Task Contract_GetToday_ReturnsTheDayAndItsName()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSchedulesController>(
+            _factory, c => c.GetToday(BranchIdGuid, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.TryGetProperty("dayOfWeek", out _));
+        Assert.True(outcome.Json.TryGetProperty("dayName", out _));
+    }
+
+    [Fact]
+    public async Task Contract_GetToday_UnknownBranch_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSchedulesController>(
+            _factory, c => c.GetToday(Guid.NewGuid(), Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
 
     private sealed class FakeBranchRepository : IEstablishmentBranchRepository
     {

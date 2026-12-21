@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common;
 using Lyria.Application.Common.Results;
@@ -7,7 +8,9 @@ using Lyria.Application.Features.EstablishmentBranchServices.GetByIds;
 using Lyria.Application.Features.EstablishmentBranchServices.List;
 using Lyria.Application.Features.EstablishmentBranchServices.Update;
 using Lyria.Application.Features.EstablishmentBranchServices.UpdateStatus;
+using Lyria.Domain.Permissions;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -36,7 +39,12 @@ public sealed class BranchServicesController(IMediator mediator) : ControllerBas
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la sede o el servicio.</response>
     /// <response code="409">El servicio ya está asignado, la sede está inactiva o el servicio está inactivo.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPost("api/v1/branches/{branchId}/services")]
+    [Authorize(Policy = PermissionCodes.BranchesManageServices)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -79,7 +87,12 @@ public sealed class BranchServicesController(IMediator mediator) : ControllerBas
     /// <returns>Lista paginada de servicios asignados.</returns>
     /// <response code="200">Lista paginada de servicios de la sede.</response>
     /// <response code="400">Parámetros de consulta inválidos.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">Operación contenida: no está habilitada para ningún usuario.</response>
     [HttpGet("api/v1/branches/{branchId}/services")]
+    [Authorize(Policy = PermissionPolicies.ContainedPolicyName)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<PagedResponse<EstablishmentBranchServiceListItemResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> List(
@@ -110,7 +123,12 @@ public sealed class BranchServicesController(IMediator mediator) : ControllerBas
     /// <response code="200">Asociación encontrada.</response>
     /// <response code="400">Identificadores con formato inválido.</response>
     /// <response code="404">No se encontró la asociación entre la sede y el servicio.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">Operación contenida: no está habilitada para ningún usuario.</response>
     [HttpGet("api/v1/branches/{branchId}/services/{serviceId}")]
+    [Authorize(Policy = PermissionPolicies.ContainedPolicyName)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<EstablishmentBranchServiceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -144,7 +162,12 @@ public sealed class BranchServicesController(IMediator mediator) : ControllerBas
     /// <response code="204">Asociación actualizada correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asociación entre la sede y el servicio.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("api/v1/branches/{branchId}/services/{serviceId}")]
+    [Authorize(Policy = PermissionCodes.BranchesManageServices)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -179,7 +202,12 @@ public sealed class BranchServicesController(IMediator mediator) : ControllerBas
     /// <response code="204">Estado actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asociación entre la sede y el servicio.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("api/v1/branches/{branchId}/services/{serviceId}/status")]
+    [Authorize(Policy = PermissionCodes.BranchesManageServices)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

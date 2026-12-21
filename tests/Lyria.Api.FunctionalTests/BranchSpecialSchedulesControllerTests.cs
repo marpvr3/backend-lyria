@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Abstractions.Services;
 using Lyria.Application.Features.BranchSpecialSchedules;
@@ -18,6 +19,8 @@ namespace Lyria.Api.FunctionalTests;
 public class BranchSpecialSchedulesControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     private static readonly Guid BranchIdGuid = Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd");
 
@@ -40,7 +43,7 @@ public class BranchSpecialSchedulesControllerTests
         var specialScheduleReadService = new FakeSpecialScheduleReadService(BranchIdGuid);
         var availabilityReadService = new FakeAvailabilityReadService(BranchIdGuid);
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -53,49 +56,18 @@ public class BranchSpecialSchedulesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentBranchRepository>(branchRepository);
                 services.AddSingleton<IBranchSpecialScheduleRepository>(specialScheduleRepository);
                 services.AddSingleton<IBranchSpecialScheduleReadService>(specialScheduleReadService);
                 services.AddSingleton<IBranchAvailabilityReadService>(availabilityReadService);
             });
-        }).CreateClient();
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     // --- GET /api/v1/branches/{branchId}/special-schedules?from=...&to=... ---
-
-    [Fact]
-    public async Task GetByRange_ValidRange_Returns200()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/special-schedules?from=2026-12-24&to=2026-12-26",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal(BranchIdGuid.ToString(), doc.RootElement.GetProperty("branchId").GetString());
-    }
-
-    [Fact]
-    public async Task GetByRange_BranchNotFound_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.NewGuid()}/special-schedules?from=2026-12-24&to=2026-12-26",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetByRange_EmptyBranchId_Returns400()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.Empty}/special-schedules?from=2026-12-24&to=2026-12-26",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
 
     // --- PUT /api/v1/branches/{branchId}/special-schedules/{date} ---
 
@@ -337,6 +309,41 @@ public class BranchSpecialSchedulesControllerTests
     }
 
     // --- Fakes ---
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP esta ruta responde 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_GetByRange_ValidRange_ReturnsTheBranch()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSpecialSchedulesController>(
+            _factory, c => c.GetByRange(BranchIdGuid, new DateOnly(2026, 12, 24), new DateOnly(2026, 12, 26), Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal(BranchIdGuid.ToString(), outcome.Json.GetProperty("branchId").GetString());
+    }
+
+    [Fact]
+    public async Task Contract_GetByRange_UnknownBranch_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSpecialSchedulesController>(
+            _factory, c => c.GetByRange(Guid.NewGuid(), new DateOnly(2026, 12, 24), new DateOnly(2026, 12, 26), Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
+    [Fact]
+    public async Task Contract_GetByRange_EmptyBranchId_Answers400()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchSpecialSchedulesController>(
+            _factory, c => c.GetByRange(Guid.Empty, new DateOnly(2026, 12, 24), new DateOnly(2026, 12, 26), Token));
+
+        Assert.Equal(400, outcome.Status);
+    }
+
 
     private sealed class FakeBranchRepository : IEstablishmentBranchRepository
     {

@@ -1,7 +1,9 @@
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.Restrictions;
@@ -17,6 +19,8 @@ namespace Lyria.Api.FunctionalTests;
 public class RestrictionsControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     public RestrictionsControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -29,10 +33,17 @@ public class RestrictionsControllerTests
             restriction.Id.Value, restriction.Name, restriction.Description,
             restriction.IsActive, DateTime.UtcNow, null));
 
+        var inactive = Restriction.Create(
+            new RestrictionId(Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")), "Retirada", "Ya no se usa.");
+        inactive.Deactivate();
+        readService.Seed(new RestrictionResponse(
+            inactive.Id.Value, inactive.Name, inactive.Description, inactive.IsActive, DateTime.UtcNow, null));
+
         var repository = new FakeRepository();
         repository.Seed(restriction);
+        repository.Seed(inactive);
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -45,10 +56,13 @@ public class RestrictionsControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IRestrictionRepository>(repository);
                 services.AddSingleton<IRestrictionReadService>(readService);
             });
-        }).CreateClient();
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     [Fact]
@@ -136,36 +150,133 @@ public class RestrictionsControllerTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Get_ById_ExistingId_Returns200()
+    // --- GET /restrictions: lectura pública con datos limitados por el servidor ---
+
+    private static async Task<(int Total, string[] Names)> ReadListAsync(HttpClient client, string query)
     {
-        var response = await _client.GetAsync(
-            "/api/v1/restrictions/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-            TestContext.Current.CancellationToken);
+        HttpResponseMessage response = await client.GetAsync(
+            "/api/v1/restrictions" + query, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        Assert.Equal("Vegano", root.GetProperty("name").GetString());
-        Assert.Equal("Sin productos de origen animal.", root.GetProperty("description").GetString());
-        Assert.True(root.GetProperty("isActive").GetBoolean());
-        Assert.True(root.TryGetProperty("createdAtUtc", out _));
-        Assert.True(root.TryGetProperty("updatedAtUtc", out _));
+        string[] names = [.. doc.RootElement.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("name").GetString()!)];
+
+        return (doc.RootElement.GetProperty("totalItems").GetInt32(), names);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?isActive=true")]
+    [InlineData("?search=Retirada")]
+    [InlineData("?isActive=false")]
+    [InlineData("?isActive=false&search=Retirada&pageSize=100")]
+    public async Task Get_List_Anonymous_NeverReturnsInactiveRestrictions_WhateverTheParameters(string query)
+    {
+        using HttpClient anonymous = _factory.CreateClient();
+
+        (int total, string[] names) = await ReadListAsync(anonymous, query);
+
+        Assert.DoesNotContain("Retirada", names);
+        Assert.True(total <= 1);
     }
 
     [Fact]
-    public async Task Get_ById_NonExistent_Returns404()
+    public async Task Get_List_Anonymous_KeepsTheContractTheRegistrationScreenNeeds()
     {
-        var response = await _client.GetAsync(
-            $"/api/v1/restrictions/{Guid.NewGuid()}", TestContext.Current.CancellationToken);
+        using HttpClient anonymous = _factory.CreateClient();
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        (int total, string[] names) = await ReadListAsync(anonymous, "?isActive=true&page=1&pageSize=100");
 
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("Restriction.NotFound", doc.RootElement.GetProperty("code").GetString());
+        Assert.Equal(1, total);
+        Assert.Equal(["Vegano"], names);
+    }
+
+    [Fact]
+    public async Task Get_List_AnAuthenticatedUserWithoutCatalogPermission_GetsOnlyThePublicView()
+    {
+        var user = Lyria.Domain.Users.UserId.New();
+        _access.SetUser(user, true);
+        using HttpClient client = _access.CreateClient(_factory, user);
+
+        (int total, string[] names) = await ReadListAsync(client, "?isActive=false");
+
+        Assert.Equal(0, total);
+        Assert.Empty(names);
+    }
+
+    [Fact]
+    public async Task Get_List_ACatalogAdministrator_CanStillSeeInactiveRestrictions()
+    {
+        (int total, string[] names) = await ReadListAsync(_client, "?isActive=false");
+
+        Assert.Equal(1, total);
+        Assert.Equal(["Retirada"], names);
+    }
+
+    [Fact]
+    public async Task Get_List_WhenTheEvaluatorFails_FallsBackToThePublicView_NotTo500AndNotToTheAdminView()
+    {
+        _access.Reader.GrantFailure = new InvalidOperationException("Server=interno;Password=secreto");
+
+        (int total, string[] names) = await ReadListAsync(_client, "?isActive=false");
+
+        Assert.Equal(0, total);
+        Assert.Empty(names);
+    }
+
+    // --- GET /restrictions con un token invalidado (entrega 8.2.1): solo la vista publica ---
+
+    private HttpClient WithToken(string token)
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        return client;
+    }
+
+    [Fact]
+    public async Task Get_List_ATokenInvalidatedByANewerVersion_GetsOnlyThePublicView_EvenForACatalogAdministrator()
+    {
+        _access.SetSecurityVersion(_access.MainUser, 1);
+        string stale = TestAccess.CreateToken(
+            _factory.Services.GetRequiredService<IConfiguration>(), _access.MainUser, securityVersion: 0);
+
+        using HttpClient client = WithToken(stale);
+        (int total, string[] names) = await ReadListAsync(client, "?isActive=false");
+
+        Assert.Equal(0, total);
+        Assert.Empty(names);
+    }
+
+    [Fact]
+    public async Task Get_List_ATokenWithTheCurrentVersion_KeepsTheAdministrativeView()
+    {
+        _access.SetSecurityVersion(_access.MainUser, 1);
+        string current = TestAccess.CreateToken(
+            _factory.Services.GetRequiredService<IConfiguration>(), _access.MainUser, securityVersion: 1);
+
+        using HttpClient client = WithToken(current);
+        (int total, string[] names) = await ReadListAsync(client, "?isActive=false");
+
+        Assert.Equal(1, total);
+        Assert.Equal(["Retirada"], names);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("-1")]
+    public async Task Get_List_AMalformedSv_GetsOnlyThePublicView(string raw)
+    {
+        string token = TestAccess.CreateToken(
+            _factory.Services.GetRequiredService<IConfiguration>(), _access.MainUser, rawSecurityVersion: raw);
+
+        using HttpClient client = WithToken(token);
+        (int total, _) = await ReadListAsync(client, "?isActive=false");
+
+        Assert.Equal(0, total);
     }
 
     [Fact]
@@ -310,6 +421,36 @@ public class RestrictionsControllerTests
         string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("Restricciones", json);
     }
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio: campos y códigos de error.
+
+    [Fact]
+    public async Task Contract_GetById_ExistingId_SerializesTheFields()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<RestrictionsController>(
+            _factory,
+            c => c.GetById(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal("Vegano", outcome.Json.GetProperty("name").GetString());
+        Assert.Equal("Sin productos de origen animal.", outcome.Json.GetProperty("description").GetString());
+        Assert.True(outcome.Json.GetProperty("isActive").GetBoolean());
+        Assert.True(outcome.Json.TryGetProperty("createdAtUtc", out _));
+        Assert.True(outcome.Json.TryGetProperty("updatedAtUtc", out _));
+    }
+
+    [Fact]
+    public async Task Contract_GetById_NonExistent_Answers404WithTheErrorCode()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<RestrictionsController>(
+            _factory, c => c.GetById(Guid.NewGuid(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(404, outcome.Status);
+        Assert.Equal("Restriction.NotFound", outcome.Code);
+    }
+
 
     private sealed class FakeRepository : IRestrictionRepository
     {

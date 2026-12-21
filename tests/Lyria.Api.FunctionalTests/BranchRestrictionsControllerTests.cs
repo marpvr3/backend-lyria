@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.EstablishmentBranchRestrictions;
@@ -19,6 +20,8 @@ namespace Lyria.Api.FunctionalTests;
 public class BranchRestrictionsControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     private static readonly Guid BranchIdGuid = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaa00000001");
     private static readonly Guid RestrictionIdGuid = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbb00000001");
@@ -72,7 +75,7 @@ public class BranchRestrictionsControllerTests
             RestrictionComplianceLevel.Guaranteed, true, "Cocina exclusiva.",
             true, DateTime.UtcNow, null));
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -85,12 +88,15 @@ public class BranchRestrictionsControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentBranchRepository>(branchRepository);
                 services.AddSingleton<IRestrictionRepository>(restrictionRepository);
                 services.AddSingleton<IEstablishmentBranchRestrictionRepository>(branchRestrictionRepository);
                 services.AddSingleton<IEstablishmentBranchRestrictionReadService>(branchRestrictionReadService);
             });
-        }).CreateClient();
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     [Fact]
@@ -205,98 +211,6 @@ public class BranchRestrictionsControllerTests
         string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         using var doc = JsonDocument.Parse(json);
         Assert.Equal("EstablishmentBranchRestriction.AlreadyExists", doc.RootElement.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    public async Task Get_List_Returns200WithData()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.GetProperty("items").GetArrayLength() > 0);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsPagination()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions?page=1&pageSize=1",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.GetProperty("page").GetInt32() >= 1);
-    }
-
-    [Fact]
-    public async Task Get_List_FiltersActiveQuery()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions?isActive=true",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_List_FiltersComplianceLevelQuery()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions?complianceLevel=1",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_List_FiltersCertifiedQuery()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions?isCertified=true",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsSearch()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions?search=Vegano",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_ByIds_Existing_Returns200()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions/{RestrictionIdGuid}",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("Vegano", doc.RootElement.GetProperty("restrictionName").GetString());
-    }
-
-    [Fact]
-    public async Task Get_ByIds_NonExistent_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions/{Guid.NewGuid()}",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
@@ -452,22 +366,72 @@ public class BranchRestrictionsControllerTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
+    // Fake implementations for tests
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio. Son restricciones DE LA SEDE,
+    // distintas de las preferencias personales del usuario.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
-    public async Task Get_ByIds_ResponseIncludesRestrictionDescriptiveData()
+    public async Task Contract_List_ReturnsPagedData()
     {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/restrictions/{RestrictionIdGuid}",
-            TestContext.Current.CancellationToken);
+        var outcome = await ControllerInvoker.InvokeAsync<BranchRestrictionsController>(
+            _factory, c => c.List(BranchIdGuid, null, null, null, null, 1, 20, Token));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.TryGetProperty("restrictionName", out _));
-        Assert.True(doc.RootElement.TryGetProperty("restrictionDescription", out _));
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.GetProperty("items").GetArrayLength() > 0);
     }
 
-    // Fake implementations for tests
+    [Fact]
+    public async Task Contract_List_SupportsPagination()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchRestrictionsController>(
+            _factory, c => c.List(BranchIdGuid, null, null, null, null, 1, 1, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.GetProperty("page").GetInt32() >= 1);
+    }
+
+    [Fact]
+    public async Task Contract_List_AcceptsEveryFilter()
+    {
+        foreach (var call in new Func<BranchRestrictionsController, Task<Microsoft.AspNetCore.Mvc.IActionResult>>[]
+                 {
+                     c => c.List(BranchIdGuid, null, true, null, null, 1, 20, Token),
+                     c => c.List(BranchIdGuid, null, null, (Domain.Establishments.Branches.RestrictionComplianceLevel)1, null, 1, 20, Token),
+                     c => c.List(BranchIdGuid, null, null, null, true, 1, 20, Token),
+                     c => c.List(BranchIdGuid, "Vegano", null, null, null, 1, 20, Token)
+                 })
+        {
+            var outcome = await ControllerInvoker.InvokeAsync(_factory, call);
+
+            Assert.Equal(200, outcome.Status);
+        }
+    }
+
+    [Fact]
+    public async Task Contract_GetByIds_ExistingAssignment_IncludesTheRestrictionDescriptiveData()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchRestrictionsController>(
+            _factory, c => c.GetByIds(BranchIdGuid, RestrictionIdGuid, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal("Vegano", outcome.Json.GetProperty("restrictionName").GetString());
+        Assert.True(outcome.Json.TryGetProperty("restrictionDescription", out _));
+    }
+
+    [Fact]
+    public async Task Contract_GetByIds_NonExistentAssignment_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchRestrictionsController>(
+            _factory, c => c.GetByIds(BranchIdGuid, Guid.NewGuid(), Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
 
     private sealed class FakeBranchRepo : IEstablishmentBranchRepository
     {

@@ -16,4 +16,10 @@ public interface ICurrentUser
     /// presenta una identidad válida.
     /// </summary>
     UserId? UserId { get; }
+
+    /// <summary>
+    /// Versión de seguridad que acredita el access token (claim <c>sv</c>). El motor de autorización la compara con
+    /// la versión vigente de la cuenta en cada petición: si no coincide, la identidad no es válida (401).
+    /// </summary>
+    SecurityVersionClaim SecurityVersion { get; }
 }

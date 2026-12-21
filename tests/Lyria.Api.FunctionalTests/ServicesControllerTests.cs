@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.Services;
@@ -16,6 +17,8 @@ namespace Lyria.Api.FunctionalTests;
 public class ServicesControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     public ServicesControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -31,7 +34,7 @@ public class ServicesControllerTests
         var repository = new FakeRepository();
         repository.Seed(service);
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -44,10 +47,13 @@ public class ServicesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IServiceRepository>(repository);
                 services.AddSingleton<IServiceReadService>(readService);
             });
-        }).CreateClient();
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     [Fact]
@@ -87,85 +93,6 @@ public class ServicesControllerTests
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         Assert.Equal("Service.NameAlreadyExists", root.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    public async Task Get_List_Returns200WithData()
-    {
-        var response = await _client.GetAsync(
-            "/api/v1/services", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        Assert.True(root.GetProperty("items").GetArrayLength() > 0);
-        Assert.True(root.GetProperty("totalItems").GetInt32() > 0);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsPagination()
-    {
-        var response = await _client.GetAsync(
-            "/api/v1/services?page=1&pageSize=1", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.GetProperty("page").GetInt32() >= 1);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsIsActiveFilter()
-    {
-        var response = await _client.GetAsync(
-            "/api/v1/services?isActive=true", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsSearch()
-    {
-        var response = await _client.GetAsync(
-            "/api/v1/services?search=Delivery", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_ById_ExistingId_Returns200()
-    {
-        var response = await _client.GetAsync(
-            "/api/v1/services/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        Assert.Equal("Delivery", root.GetProperty("name").GetString());
-        Assert.Equal("Entrega a domicilio.", root.GetProperty("description").GetString());
-        Assert.Equal("https://cdn.lyria.com/icons/delivery.svg", root.GetProperty("iconUrl").GetString());
-        Assert.True(root.GetProperty("isActive").GetBoolean());
-        Assert.True(root.TryGetProperty("createdAtUtc", out _));
-        Assert.True(root.TryGetProperty("updatedAtUtc", out _));
-    }
-
-    [Fact]
-    public async Task Get_ById_NonExistent_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/services/{Guid.NewGuid()}", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("Service.NotFound", doc.RootElement.GetProperty("code").GetString());
     }
 
     [Fact]
@@ -318,6 +245,82 @@ public class ServicesControllerTests
         string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("iconUrl", json);
     }
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_List_ReturnsPagedData()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<ServicesController>(
+            _factory, c => c.List(null, null, 1, 20, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.GetProperty("items").GetArrayLength() > 0);
+        Assert.True(outcome.Json.GetProperty("totalItems").GetInt32() > 0);
+    }
+
+    [Fact]
+    public async Task Contract_List_SupportsPagination()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<ServicesController>(
+            _factory, c => c.List(null, null, 1, 1, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.GetProperty("page").GetInt32() >= 1);
+        Assert.Equal(1, outcome.Json.GetProperty("pageSize").GetInt32());
+    }
+
+    [Fact]
+    public async Task Contract_List_SupportsTheIsActiveFilter()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<ServicesController>(
+            _factory, c => c.List(null, true, 1, 20, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.All(outcome.Json.GetProperty("items").EnumerateArray(), item => Assert.True(item.GetProperty("isActive").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task Contract_List_SupportsSearch()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<ServicesController>(
+            _factory, c => c.List("Delivery", null, 1, 20, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.All(outcome.Json.GetProperty("items").EnumerateArray(), item =>
+            Assert.Contains("Delivery", item.GetProperty("name").GetString(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Contract_GetById_ExistingId_SerializesTheFields()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<ServicesController>(
+            _factory,
+            c => c.GetById(Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal("Delivery", outcome.Json.GetProperty("name").GetString());
+        Assert.Equal("Entrega a domicilio.", outcome.Json.GetProperty("description").GetString());
+        Assert.Equal("https://cdn.lyria.com/icons/delivery.svg", outcome.Json.GetProperty("iconUrl").GetString());
+        Assert.True(outcome.Json.GetProperty("isActive").GetBoolean());
+        Assert.True(outcome.Json.TryGetProperty("createdAtUtc", out _));
+        Assert.True(outcome.Json.TryGetProperty("updatedAtUtc", out _));
+    }
+
+    [Fact]
+    public async Task Contract_GetById_NonExistent_Answers404WithTheErrorCode()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<ServicesController>(
+            _factory, c => c.GetById(Guid.NewGuid(), Token));
+
+        Assert.Equal(404, outcome.Status);
+        Assert.Equal("Service.NotFound", outcome.Code);
+    }
+
 
     private sealed class FakeRepository : IServiceRepository
     {

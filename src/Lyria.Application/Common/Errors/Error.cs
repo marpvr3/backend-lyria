@@ -24,4 +24,16 @@ public sealed record Error(string Code, string Description, ErrorType Type)
 
     public static Error Failure(string code, string description) =>
         new(code, description, ErrorType.Failure);
+
+    public static Error TooManyRequests(string code, string description) =>
+        new(code, description, ErrorType.TooManyRequests);
+
+    public static Error Unavailable(string code, string description) =>
+        new(code, description, ErrorType.Unavailable);
+
+    public static Error PayloadTooLarge(string code, string description) =>
+        new(code, description, ErrorType.PayloadTooLarge);
+
+    public static Error UnsupportedMediaType(string code, string description) =>
+        new(code, description, ErrorType.UnsupportedMediaType);
 }

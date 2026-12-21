@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.EstablishmentCategories;
@@ -8,7 +9,9 @@ using Lyria.Application.Features.EstablishmentCategories.ListActive;
 using Lyria.Application.Features.EstablishmentCategories.Reactivate;
 using Lyria.Application.Features.EstablishmentCategories.Update;
 using Lyria.Domain.Establishments.Categories;
+using Lyria.Domain.Permissions;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -31,7 +34,12 @@ public sealed class EstablishmentCategoriesController(IMediator mediator) : Cont
     /// <response code="201">Categoría creada correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="409">Ya existe una categoría con el mismo nombre.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPost]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -108,7 +116,12 @@ public sealed class EstablishmentCategoriesController(IMediator mediator) : Cont
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la categoría.</response>
     /// <response code="409">Ya existe otra categoría con el mismo nombre.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("{id}")]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -146,7 +159,12 @@ public sealed class EstablishmentCategoriesController(IMediator mediator) : Cont
     /// <response code="204">Estado actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la categoría.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("{id}/status")]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

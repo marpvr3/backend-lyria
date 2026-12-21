@@ -7,14 +7,28 @@ public sealed class BranchImage : Entity<BranchImageId>, IAuditableEntity
     public const int UrlMaxLength = 500;
     public const int FileNameMaxLength = 255;
     public const int AlternativeTextMaxLength = 500;
+    public const int StorageKeyMaxLength = 300;
+    public const int MimeTypeMaxLength = 100;
 
     private static readonly string[] DangerousSchemes =
         ["javascript:", "data:", "vbscript:", "file:"];
 
     private static readonly char[] DirectorySeparators = ['/', '\\'];
 
+    private static readonly string[] AllowedMimeTypes =
+        ["image/jpeg", "image/png", "image/webp"];
+
     public EstablishmentBranchId BranchId { get; private set; }
     public string Url { get; private set; } = null!;
+
+    /// <summary>
+    /// Clave relativa del archivo en el almacenamiento propio. Es <c>null</c> cuando la imagen
+    /// referencia una URL externa registrada por el endpoint JSON.
+    /// </summary>
+    public string? StorageKey { get; private set; }
+
+    /// <summary>Tipo MIME detectado por el servidor al cargar el archivo; <c>null</c> en URLs externas.</summary>
+    public string? MimeType { get; private set; }
     public string FileName { get; private set; } = null!;
     public string? AlternativeText { get; private set; }
     public bool IsPrimary { get; private set; }
@@ -35,11 +49,15 @@ public sealed class BranchImage : Entity<BranchImageId>, IAuditableEntity
         string fileName,
         string? alternativeText,
         bool isPrimary,
-        int sortOrder)
+        int sortOrder,
+        string? storageKey,
+        string? mimeType)
         : base(id)
     {
         BranchId = branchId;
         Url = url;
+        StorageKey = storageKey;
+        MimeType = mimeType;
         FileName = fileName;
         AlternativeText = alternativeText;
         IsPrimary = isPrimary;
@@ -54,7 +72,9 @@ public sealed class BranchImage : Entity<BranchImageId>, IAuditableEntity
         string fileName,
         string? alternativeText,
         bool isPrimary,
-        int sortOrder)
+        int sortOrder,
+        string? storageKey = null,
+        string? mimeType = null)
     {
         ValidateBranchId(branchId);
 
@@ -69,9 +89,11 @@ public sealed class BranchImage : Entity<BranchImageId>, IAuditableEntity
 
         ValidateSortOrder(sortOrder);
 
+        ValidateStoredFile(storageKey, mimeType);
+
         return new BranchImage(
             id, branchId, normalizedUrl, normalizedFileName,
-            normalizedAltText, isPrimary, sortOrder);
+            normalizedAltText, isPrimary, sortOrder, storageKey, mimeType);
     }
 
     public void UpdateMetadata(
@@ -90,6 +112,13 @@ public sealed class BranchImage : Entity<BranchImageId>, IAuditableEntity
         ValidateAlternativeText(normalizedAltText);
 
         ValidateSortOrder(sortOrder);
+
+        // Si la URL deja de ser la del archivo almacenado, la clave ya no describe la imagen.
+        if (!string.Equals(normalizedUrl, Url, StringComparison.Ordinal))
+        {
+            StorageKey = null;
+            MimeType = null;
+        }
 
         Url = normalizedUrl;
         FileName = normalizedFileName;
@@ -224,6 +253,61 @@ public sealed class BranchImage : Entity<BranchImageId>, IAuditableEntity
         {
             throw new EstablishmentBranchException(
                 $"El texto alternativo no puede superar los {AlternativeTextMaxLength} caracteres.");
+        }
+    }
+
+    /// <summary>
+    /// Valida la clave de almacenamiento y el tipo MIME de un archivo propio. Ambos van juntos o
+    /// ninguno: una URL externa no tiene ninguno de los dos.
+    /// </summary>
+    private static void ValidateStoredFile(string? storageKey, string? mimeType)
+    {
+        if (storageKey is null && mimeType is null)
+        {
+            return;
+        }
+
+        if (storageKey is null || mimeType is null)
+        {
+            throw new EstablishmentBranchException(
+                "La clave de almacenamiento y el tipo MIME deben informarse juntos.");
+        }
+
+        ValidateStorageKey(storageKey);
+
+        if (!AllowedMimeTypes.Contains(mimeType, StringComparer.Ordinal))
+        {
+            throw new EstablishmentBranchException(
+                "El tipo MIME de la imagen no está permitido.");
+        }
+    }
+
+    /// <summary>
+    /// Una clave de almacenamiento es una ruta relativa de segmentos simples. No puede salir del
+    /// directorio de almacenamiento, ni ser absoluta, ni contener separadores de Windows.
+    /// </summary>
+    public static void ValidateStorageKey(string storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey) || storageKey.Length > StorageKeyMaxLength)
+        {
+            throw new EstablishmentBranchException(
+                $"La clave de almacenamiento es obligatoria y no puede superar los {StorageKeyMaxLength} caracteres.");
+        }
+
+        string[] segments = storageKey.Split('/');
+
+        foreach (string segment in segments)
+        {
+            bool valid = segment.Length > 0
+                && segment[0] != '.'
+                && segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')
+                && !segment.Contains("..", StringComparison.Ordinal);
+
+            if (!valid)
+            {
+                throw new EstablishmentBranchException(
+                    "La clave de almacenamiento contiene segmentos no permitidos.");
+            }
         }
     }
 

@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.UserRestrictions;
@@ -7,6 +8,7 @@ using Lyria.Application.Features.UserRestrictions.GetByUserId;
 using Lyria.Application.Features.UserRestrictions.Remove;
 using Lyria.Application.Features.UserRestrictions.Update;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -18,6 +20,7 @@ namespace Lyria.Api.Controllers.V1;
 [Route("api/v1/users/{userId:guid}/restrictions")]
 [Produces("application/json")]
 [Tags("Restricciones de Usuario")]
+[Authorize]
 public sealed class UserRestrictionsController(IMediator mediator) : ControllerBase
 {
     /// <summary>
@@ -29,7 +32,11 @@ public sealed class UserRestrictionsController(IMediator mediator) : ControllerB
     /// <response code="200">Lista de restricciones del usuario. Puede estar vacía.</response>
     /// <response code="400">Identificador con formato inválido.</response>
     /// <response code="404">No se encontró el usuario.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no es el propietario del recurso.</response>
     [HttpGet]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<IReadOnlyList<UserRestrictionResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -57,7 +64,11 @@ public sealed class UserRestrictionsController(IMediator mediator) : ControllerB
     /// <response code="200">Detalle de la restricción del usuario.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asociación entre el usuario y la restricción.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no es el propietario del recurso.</response>
     [HttpGet("{restrictionId:guid}")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<UserRestrictionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -86,7 +97,11 @@ public sealed class UserRestrictionsController(IMediator mediator) : ControllerB
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró el usuario o la restricción.</response>
     /// <response code="409">El usuario ya tiene asignada esta restricción.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no es el propietario del recurso.</response>
     [HttpPost]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -128,7 +143,11 @@ public sealed class UserRestrictionsController(IMediator mediator) : ControllerB
     /// <response code="204">Nivel de importancia actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asociación entre el usuario y la restricción.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no es el propietario del recurso.</response>
     [HttpPut("{restrictionId:guid}")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -163,7 +182,11 @@ public sealed class UserRestrictionsController(IMediator mediator) : ControllerB
     /// <response code="204">Asociación eliminada correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asociación entre el usuario y la restricción.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no es el propietario del recurso.</response>
     [HttpDelete("{restrictionId:guid}")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

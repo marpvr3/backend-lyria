@@ -73,6 +73,7 @@ public sealed class CreateRoleTests
             .Select(p => p.Name)
             .ToArray();
 
-        Assert.Equal(["Name", "Description"], parameters);
+        // AccessRequirements es la declaración de autorización del mensaje (entrega 6), no un dato de entrada.
+        Assert.Equal(["Name", "Description", "AccessRequirements"], parameters);
     }
 }

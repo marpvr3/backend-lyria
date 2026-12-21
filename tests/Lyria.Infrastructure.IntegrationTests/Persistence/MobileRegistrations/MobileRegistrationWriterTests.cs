@@ -4,6 +4,8 @@ using Lyria.Domain.Users;
 using Lyria.Domain.Users.EmailVerifications;
 using Lyria.Domain.Users.UserRestrictions;
 using Lyria.Domain.Users.UserRoles;
+using Lyria.Infrastructure.IntegrationTests.Persistence.Administration;
+using Lyria.Infrastructure.Persistence.Administration;
 using Lyria.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -84,7 +86,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await writer.RegisterAsync(
                 NewUser(userId),
@@ -117,7 +119,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await writer.RegisterAsync(
                 NewUser(userId),
@@ -150,7 +152,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await writer.RegisterAsync(
                 NewUser(userId),
@@ -196,7 +198,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 writer.RegisterAsync(
@@ -229,7 +231,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 writer.RegisterAsync(
@@ -258,7 +260,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 writer.RegisterAsync(
@@ -293,7 +295,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await Assert.ThrowsAnyAsync<Exception>(() =>
                 writer.RegisterAsync(
@@ -336,7 +338,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 writer.RegisterAsync(
@@ -367,7 +369,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
 
             await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 writer.RegisterAsync(
@@ -394,7 +396,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
             await writer.RegisterAsync(
                 NewUser(userId),
                 NewUserRole(userId, roleId),
@@ -426,7 +428,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
             await writer.RegisterAsync(
                 NewUser(userId),
                 NewUserRole(userId, roleId),
@@ -453,7 +455,7 @@ public sealed class MobileRegistrationWriterTests : IDisposable
 
         await using (var context = _fixture.CreateContext())
         {
-            var writer = new MobileRegistrationWriter(context);
+            var writer = new MobileRegistrationWriter(context, new RecordingAdministrativeLock());
             await writer.RegisterAsync(
                 NewUser(userId),
                 NewUserRole(userId, roleId),
@@ -470,6 +472,116 @@ public sealed class MobileRegistrationWriterTests : IDisposable
         Assert.Equal(PasswordHash, persisted.PasswordHash);
         Assert.DoesNotContain(
             "Password123", persisted.PasswordHash, StringComparison.OrdinalIgnoreCase);
+    }
+
+
+    // --- Protección del rol predeterminado (comprobada en el punto de escritura) ---
+    // Con SQLite solo se prueba la lógica y el orden; el bloqueo es un doble y la concurrencia real
+    // contra una operación administrativa sigue pendiente de SQL Server.
+
+    private async Task<(bool Registered, Exception? Failure)> TryRegisterAsync(
+        RoleId roleId,
+        RecordingAdministrativeLock administrativeLock,
+        UserId userId)
+    {
+        await using var context = _fixture.CreateContext();
+        var writer = new MobileRegistrationWriter(context, administrativeLock);
+
+        try
+        {
+            await writer.RegisterAsync(
+                NewUser(userId),
+                NewUserRole(userId, roleId),
+                [],
+                NewEmailVerification(userId),
+                CancellationToken.None);
+
+            return (true, null);
+        }
+        catch (Domain.Users.UserException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return (false, exception);
+        }
+    }
+
+    private async Task<bool> UserExistsAsync(UserId userId)
+    {
+        await using var context = _fixture.CreateContext();
+
+        return await context.Set<User>().AnyAsync(u => u.Id == userId, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_AcquiresASharedLock_InsideTheTransaction()
+    {
+        var administrativeLock = new RecordingAdministrativeLock();
+        var userId = UserId.New();
+
+        (bool registered, _) = await TryRegisterAsync(SeedRole(), administrativeLock, userId);
+
+        Assert.True(registered);
+        (AdministrativeLockMode mode, bool inTransaction) = Assert.Single(administrativeLock.Acquisitions);
+        Assert.Equal(AdministrativeLockMode.Shared, mode);
+        Assert.True(inTransaction);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WithARoleThatHasPrivilegedPermissions_IsRejected_AndNothingIsCreated()
+    {
+        RoleId roleId = SeedRole();
+        await using (var context = _fixture.CreateContext())
+        {
+            context.Set<Domain.Roles.RolePermissions.RolePermission>().Add(
+                Domain.Roles.RolePermissions.RolePermission.Create(
+                    roleId, Domain.Permissions.PermissionCatalog.Find(
+                        Domain.Permissions.PermissionCodes.AdminManageUsers)!.Id!.Value, UtcNow));
+            await context.SaveChangesAsync(CancellationToken.None);
+        }
+
+        var userId = UserId.New();
+
+        (bool registered, Exception? failure) =
+            await TryRegisterAsync(roleId, new RecordingAdministrativeLock(), userId);
+
+        Assert.False(registered);
+        Assert.IsType<Lyria.Application.Abstractions.Persistence.MobileRegistrationUnavailableException>(failure);
+        Assert.False(await UserExistsAsync(userId));
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WhenAnAdministrativeOperationHoldsTheLock_IsRejected_AndNothingIsCreated()
+    {
+        var administrativeLock = new RecordingAdministrativeLock
+        {
+            Failure = new AdministrativeLockException(isBusy: true, returnCode: -1)
+        };
+        var userId = UserId.New();
+
+        (bool registered, Exception? failure) = await TryRegisterAsync(SeedRole(), administrativeLock, userId);
+
+        Assert.False(registered);
+        Assert.IsType<Lyria.Application.Abstractions.Persistence.MobileRegistrationUnavailableException>(failure);
+        Assert.False(await UserExistsAsync(userId));
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WhenTheLockFailsForInfrastructure_TheFailurePropagates_AndNothingIsCreated()
+    {
+        var administrativeLock = new RecordingAdministrativeLock
+        {
+            Failure = new AdministrativeLockException(isBusy: false, returnCode: -999)
+        };
+        var userId = UserId.New();
+
+        (bool registered, Exception? failure) = await TryRegisterAsync(SeedRole(), administrativeLock, userId);
+
+        Assert.False(registered);
+        Assert.IsType<AdministrativeLockException>(failure);
+        Assert.False(await UserExistsAsync(userId));
     }
 
     public void Dispose() => _fixture.Dispose();

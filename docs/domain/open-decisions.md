@@ -752,3 +752,35 @@ Las siguientes decisiones son bloqueantes antes de iniciar la Fase 3 y no deben 
 | **#15 — Strongly-typed IDs** | Define la firma base de todos los agregados y entidades del dominio |
 
 Las demás decisiones tienen su plazo indicado en la columna "Resolver antes de" de la tabla de resumen. Se recomienda resolver las de impacto **Alto** con anticipación suficiente (mínimo una fase antes del límite) para evitar retrabajo estructural.
+
+
+---
+
+## Actualización de la Fase 8 (2026-12-14)
+
+### Decisiones cerradas por el diseño aprobado (#4) y resoluciones que siguen la recomendación vigente (#5, #6; a confirmar)
+
+| # | Decisión | Resolución |
+|---|---|---|
+| 4 | Forma conceptual de asignaciones de roles con alcance | Asignación como agregado independiente, implementada como `UserRole` (tabla `UsuarioRoles`); alcance solo en la asignación. [ADR-024](../adr/ADR-024-authorization-engine.md) |
+| 6 | Quién administra un establecimiento | Se mantiene la asignación manual por un administrador (con `admin:assign-roles` y las guardas de escalamiento). Sin flujo de solicitud (*claim*) en el MVP |
+| 5 | Quién crea establecimientos | Solo con `establishments:create` (Global); en el MVP, el Administrador |
+
+### Decisiones abiertas que requieren información externa
+
+| Tema | Depende de |
+|---|---|
+| Clasificación de las 16 lecturas administrativas sin definición (Nivel 3) | Consumo del frontend y de la app móvil |
+| Aplicación de la contención temporal (50 endpoints) | Consumo real del panel; autorización expresa |
+| Si el panel inicia sesión por `/auth/login` y el CORS admite `Authorization` | Frontend |
+| Si la app móvil usa `/users/{userId}…` en lugar de `/me` | App móvil |
+| Roles, asignaciones y duplicados existentes; rol del registro móvil; usuarios no móviles | Base de datos real |
+| Validación de `sp_getapplock` (timeout, retorno de tiempo agotado, RCSI, reintento del error 1205) | SQL Server real |
+
+### Otras decisiones abiertas
+
+- Retención de `EventosSeguridad` y entrega en la que se implementa.
+- Invalidación de access tokens ante cambio de contraseña o correo (opción B del diseño, §10.1) y verificación de la emisión de `iat`.
+- Si un Manager podrá cambiar el estado de sus propias sedes.
+- Cómo debe crear cuentas un administrador sin fijar contraseñas (`POST /api/v1/users`).
+- Si habrá acceso administrativo de soporte a las restricciones de un usuario (exigiría enmendar el NFR de privacidad).

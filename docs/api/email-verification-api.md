@@ -273,14 +273,55 @@ construyen marcado.
 ### Proveedor
 
 Abstracción `IEmailSender` en Application, sin ningún tipo SMTP. El adaptador
-`SmtpEmailSender` vive en Infrastructure y usa **MailKit 4.17.0** (licencia MIT), la
+`SmtpEmailSender` vive en Infrastructure y usa **MailKit 4.18.2** (licencia MIT), la
 biblioteca SMTP recomendada por Microsoft frente a `System.Net.Mail.SmtpClient`, que la
 propia documentación desaconseja para código nuevo. Es el único paquete de correo del
 proyecto.
 
-Con `Email:UseTls` activo, la conexión se eleva a TLS con **STARTTLS**. Sin TLS las
-credenciales viajarían en claro, por lo que debe permanecer activo fuera de desarrollo
-local.
+Desde la entrega 8.2.3 `IEmailSender` tiene más métodos para el cambio de correo propio
+(`SendEmailChangeCodeAsync`, código al **nuevo** correo; `SendEmailChangeRequestedNoticeAsync`,
+aviso preventivo al **anterior** al solicitar, sin código; y `SendEmailChangedNoticeAsync`,
+aviso al **anterior** tras confirmar) y, desde la 8.2.4, dos para el restablecimiento de
+contraseña (`SendPasswordResetCodeAsync` y `SendPasswordResetNoticeAsync`); ver
+[authentication-api.md](authentication-api.md). El flujo de
+verificación de correo de este documento **no cambia**: mismos endpoints, plantilla,
+límites y comportamiento; el adaptador solo reutiliza su rutina de conexión, TLS,
+autenticación y envío. Los códigos del cambio de correo reutilizan el secreto HMAC de la
+verificación pero **no son intercambiables** con los de este flujo: su HMAC cubre además el
+usuario, la solicitud, el nuevo correo y la finalidad (`email-change|…`; el restablecimiento usa
+`password-reset|…`), de modo que un código de uno no valida en el otro.
+
+Con `Email:UseTls` activo, la conexión se eleva a TLS con **STARTTLS**; en el puerto
+**465** (TLS implícito) se conecta directamente cifrada. Cada operación tiene un tiempo
+máximo de `Email:TimeoutSeconds` (30 por defecto), de modo que un servidor que no responde
+no mantiene colgada la solicitud de registro.
+
+### Diagnóstico de envíos
+
+Un fallo de envío nunca llega al cliente ni deshace el registro, pero siempre queda
+registrado. Cada fase del envío usa su propio `EventId`:
+
+| EventId | Nivel | Significado |
+|---------|-------|-------------|
+| 1200 | Error | No se pudo conectar: host o puerto incorrectos, firewall, timeout o TLS fallido. |
+| 1201 | Error | El servidor rechazó el usuario o la contraseña SMTP. |
+| 1202 | Error | El servidor rechazó el mensaje; incluye el código de estado SMTP. |
+| 1203 | Information | El servidor aceptó el mensaje. |
+| 1204 | Error | Configuración incompleta; lista las claves que faltan. |
+| 1100 | Error | Resumen del caso de uso: el usuario quedó pendiente y puede pedir un reenvío. |
+
+Los registros incluyen servidor, puerto, fase y la excepción original, y **nunca** la
+contraseña, el usuario, el código, el cuerpo ni el correo del destinatario. Al arrancar, la
+API avisa en el log si falta configuración SMTP (`Email:SmtpHost`, `Email:FromAddress`, o
+un usuario sin contraseña).
+
+Con **Gmail** se requiere una *contraseña de aplicación* (verificación en dos pasos
+activa), no la contraseña de la cuenta; `Email:FromAddress` debe ser la misma cuenta que
+`Email:Username`. En IIS, las claves se definen como variables de entorno con doble guion
+bajo: `Email__SmtpHost`, `Email__Username`, `Email__Password`, `Email__FromAddress`.
+
+Sin TLS las credenciales viajarían en claro, por lo que `Email:UseTls` debe permanecer
+activo fuera de desarrollo local.
 
 ---
 
@@ -322,7 +363,8 @@ con `openssl rand -base64 64`. Debe ser distinto de `Jwt__SigningKey`.
     "Username": "",
     "Password": "",
     "FromAddress": "",
-    "FromName": "Lyria"
+    "FromName": "Lyria",
+    "TimeoutSeconds": 30
   }
 }
 ```
@@ -413,6 +455,5 @@ exigiendo HTTPS:
 - el código viaja en el cuerpo de `confirm` y, sobre HTTP plano, cualquiera en la ruta
   podría interceptarlo dentro de su ventana de 15 minutos.
 
-El repositorio no incluye hoy configuración TLS (ni `UseHttpsRedirection`, ni
-`ForwardedHeaders`, ni certificados). **El despliegue en producción queda bloqueado hasta
-configurar HTTPS.** El desarrollo y las pruebas locales sí pueden realizarse sobre HTTP.
+La API se publica sobre HTTPS con TLS terminado en IIS; el certificado no forma parte del
+repositorio. El desarrollo y las pruebas locales pueden realizarse sobre HTTP.

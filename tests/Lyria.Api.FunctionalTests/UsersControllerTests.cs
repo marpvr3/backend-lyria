@@ -5,6 +5,7 @@ using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Common;
 using Lyria.Application.Features.Users;
+using Lyria.Application.UnitTests.Fakes;
 using Lyria.Domain.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -27,6 +28,8 @@ public class UsersControllerTests
     private readonly FakeUserReadService _fakeReadService;
     private readonly FakePasswordHasher _fakePasswordHasher;
     private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _anonymousFactory;
+    private readonly TestAccess _access = new(new UserId(UserId1), administrator: true);
 
     public UsersControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -82,102 +85,99 @@ public class UsersControllerTests
                 services.AddSingleton<IUserRepository>(_fakeRepository);
                 services.AddSingleton<IUserReadService>(_fakeReadService);
                 services.AddSingleton<IPasswordHasher>(_fakePasswordHasher);
+                _access.Install(services);
+                services.AddSingleton<IAdministrativeWriter>(
+                    new FakeAdministrativeWriter(_fakeRepository, null!, null!, TimeProvider.System));
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _anonymousFactory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
-    // --- POST /api/v1/users ---
+    // --- Operaciones contenidas: POST /users, PATCH /users/{id}/email, PATCH /users/{id}/password ---
+    // Matriz de autorización, filas 15, 19 y 20. Se contienen hasta que exista el flujo seguro que las
+    // sustituya (entrega 8 y decisión pendiente sobre la creación administrativa de cuentas).
+
+    private static readonly object CreateBody = new
+    {
+        Name = "Carlos",
+        LastName = "García",
+        Email = "carlos@example.com",
+        Password = "SecurePass123!",
+        Phone = (string?)null,
+        BirthDate = (string?)null,
+        PhotoUrl = (string?)null
+    };
+
+    private static HttpRequestMessage Contained(string method, string path, object body) =>
+        new(new HttpMethod(method), path) { Content = JsonContent.Create(body) };
 
     [Fact]
-    public async Task Create_ValidInput_ReturnsCreated()
+    public async Task Create_IsContained_EvenForAnAdministrator_AndNothingIsCreated()
     {
-        var request = new
-        {
-            Name = "Carlos",
-            LastName = "García",
-            Email = "carlos@example.com",
-            Password = "SecurePass123!",
-            Phone = (string?)null,
-            BirthDate = (string?)null,
-            PhotoUrl = (string?)null
-        };
+        int usersBefore = _fakeRepository.Count;
 
-        HttpResponseMessage response = await _client.PostAsJsonAsync(
-            BasePath, request, TestContext.Current.CancellationToken);
+        HttpResponseMessage response = await _client.SendAsync(
+            Contained("POST", BasePath, CreateBody), TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(usersBefore, _fakeRepository.Count);
     }
 
     [Fact]
-    public async Task Create_ValidInput_IncludesLocationHeader()
+    public async Task Create_WithInvalidInput_IsStillForbidden_TheValidationDoesNotRunFirst()
     {
-        var request = new
-        {
-            Name = "Ana",
-            LastName = "Martínez",
-            Email = "ana@example.com",
-            Password = "SecurePass456!",
-            Phone = (string?)null,
-            BirthDate = (string?)null,
-            PhotoUrl = (string?)null
-        };
-
         HttpResponseMessage response = await _client.PostAsJsonAsync(
-            BasePath, request, TestContext.Current.CancellationToken);
+            BasePath, new { Name = "", Email = "no-es-correo" }, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.NotNull(response.Headers.Location);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
 
-        JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>(
+    [Theory]
+    [InlineData("POST", "")]
+    [InlineData("PATCH", "/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/email")]
+    [InlineData("PATCH", "/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/password")]
+    public async Task ContainedOperations_WithoutAToken_Answer401(string method, string suffix)
+    {
+        using HttpClient anonymous = _anonymousFactory.CreateClient();
+
+        HttpResponseMessage response = await anonymous.SendAsync(
+            Contained(method, BasePath + suffix, new { Email = "otro@example.com", Password = "SecurePass123!" }),
             TestContext.Current.CancellationToken);
 
-        string createdId = body.GetProperty("id").GetString()!;
-        Assert.True(Guid.TryParse(createdId, out _));
-
-        string expectedSuffix = $"/api/v1/users/{createdId}";
-        Assert.EndsWith(expectedSuffix, response.Headers.Location.ToString());
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Create_InvalidInput_ReturnsBadRequest()
+    [Theory]
+    [InlineData("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")]
+    [InlineData("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")]
+    [InlineData("cccccccc-cccc-cccc-cccc-cccccccccccc")]
+    public async Task ChangeEmail_IsContained_ForOwnAndOtherAndUnknownUsers_AndNothingChanges(string userId)
     {
-        var request = new
-        {
-            Name = "",
-            LastName = "",
-            Email = "invalid",
-            Password = "",
-            Phone = (string?)null,
-            BirthDate = (string?)null,
-            PhotoUrl = (string?)null
-        };
+        string emailBefore = _fakeRepository.EmailOf(UserId1);
 
-        HttpResponseMessage response = await _client.PostAsJsonAsync(
-            BasePath, request, TestContext.Current.CancellationToken);
+        HttpResponseMessage response = await _client.PatchAsJsonAsync(
+            $"{BasePath}/{userId}/email", new { Email = "otro@example.com" }, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(emailBefore, _fakeRepository.EmailOf(UserId1));
     }
 
-    [Fact]
-    public async Task Create_DuplicateEmail_ReturnsConflict()
+    [Theory]
+    [InlineData("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")]
+    [InlineData("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")]
+    [InlineData("cccccccc-cccc-cccc-cccc-cccccccccccc")]
+    public async Task ChangePassword_IsContained_ForOwnAndOtherAndUnknownUsers_AndNothingChanges(string userId)
     {
-        var request = new
-        {
-            Name = "Duplicado",
-            LastName = "Test",
-            Email = "juan@example.com",
-            Password = "SecurePass789!",
-            Phone = (string?)null,
-            BirthDate = (string?)null,
-            PhotoUrl = (string?)null
-        };
+        string hashBefore = _fakeRepository.PasswordHashOf(UserId2);
 
-        HttpResponseMessage response = await _client.PostAsJsonAsync(
-            BasePath, request, TestContext.Current.CancellationToken);
+        HttpResponseMessage response = await _client.PatchAsJsonAsync(
+            $"{BasePath}/{userId}/password", new { Password = "NuevaClave123!" }, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(hashBefore, _fakeRepository.PasswordHashOf(UserId2));
+        Assert.Equal(0, _fakePasswordHasher.HashCalls);
     }
 
     // --- GET /api/v1/users ---
@@ -288,7 +288,7 @@ public class UsersControllerTests
     }
 
     [Fact]
-    public async Task Update_NonExistentId_ReturnsNotFound()
+    public async Task Update_AnotherUser_ReturnsForbidden_EvenWhenTheUserDoesNotExist_WithoutRevealingExistence()
     {
         var request = new
         {
@@ -302,7 +302,7 @@ public class UsersControllerTests
         HttpResponseMessage response = await _client.PutAsJsonAsync(
             $"{BasePath}/{NonExistentId}", request, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
@@ -319,87 +319,6 @@ public class UsersControllerTests
 
         HttpResponseMessage response = await _client.PutAsJsonAsync(
             $"{BasePath}/{UserId1}", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    // --- PATCH /api/v1/users/{id}/email ---
-
-    [Fact]
-    public async Task ChangeEmail_ValidInput_ReturnsNoContent()
-    {
-        var request = new { Email = "nuevoemail@example.com" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{UserId1}/email", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ChangeEmail_NonExistentId_ReturnsNotFound()
-    {
-        var request = new { Email = "test@example.com" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{NonExistentId}/email", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ChangeEmail_InvalidInput_ReturnsBadRequest()
-    {
-        var request = new { Email = "" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{UserId1}/email", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ChangeEmail_DuplicateEmail_ReturnsConflict()
-    {
-        var request = new { Email = "maria@example.com" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{UserId1}/email", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-    }
-
-    // --- PATCH /api/v1/users/{id}/password ---
-
-    [Fact]
-    public async Task ChangePassword_ValidInput_ReturnsNoContent()
-    {
-        var request = new { Password = "NewSecurePass123!" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{UserId1}/password", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ChangePassword_NonExistentId_ReturnsNotFound()
-    {
-        var request = new { Password = "NewSecurePass123!" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{NonExistentId}/password", request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ChangePassword_InvalidInput_ReturnsBadRequest()
-    {
-        var request = new { Password = "" };
-
-        HttpResponseMessage response = await _client.PatchAsJsonAsync(
-            $"{BasePath}/{UserId1}/password", request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -446,6 +365,12 @@ public class UsersControllerTests
         private readonly List<User> _users = [];
 
         public void Seed(User user) => _users.Add(user);
+
+        public int Count => _users.Count;
+
+        public string EmailOf(Guid id) => _users.Single(u => u.Id.Value == id).Email;
+
+        public string PasswordHashOf(Guid id) => _users.Single(u => u.Id.Value == id).PasswordHash;
 
         public Task<User?> GetByIdAsync(
             UserId id, CancellationToken cancellationToken)
@@ -497,7 +422,14 @@ public class UsersControllerTests
     {
         public string NonMatchingHash => "hash-que-nunca-coincide";
 
-        public string Hash(string password) => "hashed_" + password;
+        public int HashCalls { get; private set; }
+
+        public string Hash(string password)
+        {
+            HashCalls++;
+
+            return "hashed_" + password;
+        }
 
         public PasswordVerificationOutcome Verify(
             string hashedPassword, string providedPassword) =>

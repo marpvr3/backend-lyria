@@ -135,7 +135,8 @@ public sealed class RegisterMobileUserCommandHandler(
             ScopeType.Global,
             establishmentId: null,
             branchId: null,
-            utcNow);
+            utcNow,
+            UserRoleOrigin.Registration);
 
         List<UserRestriction> userRestrictions = [.. restrictionIds.Select(
             restrictionId => UserRestriction.Create(
@@ -156,8 +157,20 @@ public sealed class RegisterMobileUserCommandHandler(
             utcNow.AddMinutes(verificationDefaults.ExpirationMinutes));
 
         // 9. Persistencia atómica de las cuatro escrituras.
-        await registrationWriter.RegisterAsync(
-            user, userRole, userRestrictions, emailVerification, cancellationToken);
+        try
+        {
+            await registrationWriter.RegisterAsync(
+                user, userRole, userRestrictions, emailVerification, cancellationToken);
+        }
+        catch (MobileRegistrationUnavailableException)
+        {
+            // El rol base contiene permisos privilegiados (o hay una operación administrativa en
+            // curso). Se responde igual que ante cualquier problema con el rol configurado.
+            MobileRegistrationLog.RoleNotSafe(logger);
+
+            return Result.Failure<MobileRegistrationResponse>(
+                MobileRegistrationErrors.RoleConfigurationError());
+        }
 
         // 10. Envío posterior a la confirmación de la transacción: la conexión con el
         //     proveedor de correo nunca se hace con una transacción SQL abierta. Un fallo

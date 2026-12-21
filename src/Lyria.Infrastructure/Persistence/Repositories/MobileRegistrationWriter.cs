@@ -1,8 +1,10 @@
 using Lyria.Application.Abstractions.Persistence;
+using Lyria.Domain.Roles.RolePermissions;
 using Lyria.Domain.Users;
 using Lyria.Domain.Users.EmailVerifications;
 using Lyria.Domain.Users.UserRestrictions;
 using Lyria.Domain.Users.UserRoles;
+using Lyria.Infrastructure.Persistence.Administration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -27,7 +29,9 @@ namespace Lyria.Infrastructure.Persistence.Repositories;
 /// pero usarla es el patrón correcto para combinar reintentos con transacciones
 /// manuales si algún día se habilitan.
 /// </remarks>
-internal sealed class MobileRegistrationWriter(LyriaDbContext dbContext)
+internal sealed class MobileRegistrationWriter(
+    LyriaDbContext dbContext,
+    IAdministrativeLock administrativeLock)
     : IMobileRegistrationWriter
 {
     public async Task RegisterAsync(
@@ -49,6 +53,21 @@ internal sealed class MobileRegistrationWriter(LyriaDbContext dbContext)
 
             try
             {
+                // Bloqueo compartido: los registros no se serializan entre sí, pero esperan a una
+                // operación administrativa en curso (que lo toma en modo exclusivo) y viceversa.
+                await AcquireSharedLockAsync(cancellationToken);
+
+                // El rol que se asigna no puede contener permisos privilegiados. Se comprueba aquí,
+                // en el punto de escritura y bajo el bloqueo, no solo al arrancar: todo permiso
+                // almacenado es privilegiado, así que cualquier fila de RolPermisos lo descalifica.
+                bool roleHasPrivileges = await dbContext.Set<RolePermission>()
+                    .AnyAsync(rp => rp.RoleId == userRole.RoleId, cancellationToken);
+
+                if (roleHasPrivileges)
+                {
+                    throw new MobileRegistrationUnavailableException();
+                }
+
                 await dbContext.Set<User>().AddAsync(user, cancellationToken);
                 await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -74,5 +93,20 @@ internal sealed class MobileRegistrationWriter(LyriaDbContext dbContext)
                 throw;
             }
         });
+    }
+
+    private async Task AcquireSharedLockAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await administrativeLock.AcquireAsync(
+                dbContext, AdministrativeLockMode.Shared, cancellationToken);
+        }
+        catch (AdministrativeLockException exception) when (exception.IsBusy)
+        {
+            // Una operación administrativa está en curso: el registro se rechaza sin crear nada.
+            throw new MobileRegistrationUnavailableException(
+                "El registro móvil no está disponible.", exception);
+        }
     }
 }

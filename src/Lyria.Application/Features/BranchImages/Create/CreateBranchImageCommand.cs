@@ -1,5 +1,8 @@
 using Lyria.Application.Abstractions.Messaging;
+using Lyria.Application.Abstractions.Security;
+using Lyria.Application.Common.Authorization;
 using Lyria.Domain.Establishments.Branches;
+using Lyria.Domain.Permissions;
 
 namespace Lyria.Application.Features.BranchImages.Create;
 
@@ -9,4 +12,9 @@ public sealed record CreateBranchImageCommand(
     string FileName,
     string? AlternativeText,
     bool IsPrimary,
-    int SortOrder) : ICommand<BranchImageId>;
+    int SortOrder) : ICommand<BranchImageId>,
+    IAuthorizedRequest
+{
+    public IReadOnlyList<AccessRequirement> AccessRequirements =>
+        AdministrativeAccess.ForBranch(PermissionCodes.BranchesManageImages, BranchId);
+}

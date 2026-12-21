@@ -39,6 +39,18 @@ internal sealed class BranchImageConfiguration
             .HasMaxLength(BranchImage.UrlMaxLength)
             .IsRequired();
 
+        builder.Property(e => e.StorageKey)
+            .HasColumnName("ClaveAlmacenamiento")
+            .HasMaxLength(BranchImage.StorageKeyMaxLength)
+            .IsUnicode(false)
+            .IsRequired(false);
+
+        builder.Property(e => e.MimeType)
+            .HasColumnName("TipoMime")
+            .HasMaxLength(BranchImage.MimeTypeMaxLength)
+            .IsUnicode(false)
+            .IsRequired(false);
+
         builder.Property(e => e.FileName)
             .HasColumnName("NombreArchivo")
             .HasMaxLength(BranchImage.FileNameMaxLength)
@@ -79,5 +91,18 @@ internal sealed class BranchImageConfiguration
 
         builder.HasIndex(e => new { e.BranchId, e.IsPrimary })
             .HasDatabaseName("IX_ImagenesSede_SedeId_EsPrincipal");
+
+        // No hay un índice único de "una sola principal por sede" a propósito: el motor valida la unicidad
+        // sentencia a sentencia y el cambio de principal (desmarcar la anterior y marcar la nueva) se guarda
+        // en un único SaveChanges, cuyo orden de UPDATE no está garantizado. Ese índice haría fallar el cambio
+        // legítimo. La regla la garantiza el bloqueo por sede (BranchGalleryLock) que toman todos los caminos
+        // que fijan una principal, y la prueba SetPrimary_Transactional_Change vigila que el cambio siga
+        // siendo posible en una sola operación.
+
+        // La clave de almacenamiento es la identidad del archivo: no puede repetirse.
+        builder.HasIndex(e => e.StorageKey)
+            .IsUnique()
+            .HasFilter("[ClaveAlmacenamiento] IS NOT NULL")
+            .HasDatabaseName("UX_ImagenesSede_ClaveAlmacenamiento");
     }
 }

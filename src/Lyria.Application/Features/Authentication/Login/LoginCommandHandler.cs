@@ -89,10 +89,21 @@ public sealed class LoginCommandHandler(
             refreshTokenExpiresAtUtc);
 
         // 8. Confirmación atómica de última conexión, posible rehash y sesión.
-        await sessionWriter.CompleteLoginAsync(user, session, cancellationToken);
+        SessionWriteOutcome written =
+            await sessionWriter.CompleteLoginAsync(user, session, cancellationToken);
+
+        if (written != SessionWriteOutcome.Committed)
+        {
+            // La cuenta se suspendió o sus sesiones se invalidaron entre la lectura y la confirmación: no se
+            // crea sesión y la respuesta es indistinguible de una credencial inválida.
+            AuthenticationLog.LoginFailed(logger);
+
+            return Result.Failure<AuthenticationResponse>(
+                AuthenticationErrors.InvalidCredentials());
+        }
 
         // 9. Access token de corta duración.
-        AccessToken accessToken = accessTokenService.Issue(user.Id);
+        AccessToken accessToken = accessTokenService.Issue(user.Id, user.SecurityVersion);
 
         AuthenticationLog.LoginSucceeded(logger, user.Id.Value);
 

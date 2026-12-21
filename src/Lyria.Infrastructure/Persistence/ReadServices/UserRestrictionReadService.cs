@@ -30,6 +30,44 @@ internal sealed class UserRestrictionReadService(LyriaDbContext dbContext)
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<CurrentUserRestrictionResponse>> ListByActiveUserAsync(
+        UserId userId,
+        CancellationToken cancellationToken)
+    {
+        List<CurrentUserRestrictionRow> rows =
+            await CurrentUserRestrictionsQuery(userId).ToListAsync(cancellationToken);
+
+        // El id de la restricción se desenvuelve aquí: el resto del trabajo, incluido el
+        // Distinct, ya se ejecutó en SQL.
+        return rows
+            .Select(row => new CurrentUserRestrictionResponse(
+                row.Name, row.RestrictionName, row.RestrictionId.Value))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Equivale a <c>SELECT DISTINCT</c> de Usuarios ⨝ UsuarioRestricciones ⨝ Restricciones
+    /// con <c>Estado = 'Active'</c> para un usuario. Es interno para poder comprobar el SQL
+    /// que genera cada proveedor sin ejecutarlo.
+    /// </summary>
+    internal IQueryable<CurrentUserRestrictionRow> CurrentUserRestrictionsQuery(UserId userId) =>
+        (from user in dbContext.Set<User>().AsNoTracking()
+         join userRestriction in dbContext.Set<UserRestriction>().AsNoTracking()
+             on user.Id equals userRestriction.UserId
+         join restriction in dbContext.Set<Restriction>().AsNoTracking()
+             on userRestriction.RestrictionId equals restriction.Id
+         where user.Id == userId && user.Status == UserStatus.Active
+         select new CurrentUserRestrictionRow(
+             user.Name + " " + user.LastName,
+             restriction.Name,
+             restriction.Id))
+        .Distinct();
+
+    internal sealed record CurrentUserRestrictionRow(
+        string Name,
+        string RestrictionName,
+        RestrictionId RestrictionId);
+
     public async Task<UserRestrictionResponse?> GetByIdsAsync(
         UserId userId,
         RestrictionId restrictionId,

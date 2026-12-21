@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.BranchImages;
@@ -7,9 +8,13 @@ using Lyria.Application.Features.BranchImages.Reorder;
 using Lyria.Application.Features.BranchImages.SetPrimary;
 using Lyria.Application.Features.BranchImages.UpdateMetadata;
 using Lyria.Application.Features.BranchImages.UpdateStatus;
+using Lyria.Application.Features.BranchImages.Upload;
 using Lyria.Domain.Establishments.Branches;
+using Lyria.Domain.Permissions;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Lyria.Api.Controllers.V1;
 
@@ -30,7 +35,12 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     /// <response code="200">Imágenes de la sede.</response>
     /// <response code="400">Identificador con formato inválido.</response>
     /// <response code="404">No se encontró la sede indicada.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpGet("api/v1/branches/{branchId}/images")]
+    [Authorize(Policy = PermissionCodes.BranchesManageImages)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<BranchImagesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -63,7 +73,12 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     /// <response code="201">Imagen registrada correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la sede indicada.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPost("api/v1/branches/{branchId}/images")]
+    [Authorize(Policy = PermissionCodes.BranchesManageImages)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -95,6 +110,77 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>
+    /// Carga un archivo de imagen para la galería de una sede.
+    /// </summary>
+    /// <param name="branchId">Identificador de la sede.</param>
+    /// <param name="form">Archivo y metadatos de la imagen.</param>
+    /// <param name="cancellationToken">Token de cancelación.</param>
+    /// <returns>La imagen registrada, con su URL pública.</returns>
+    /// <remarks>
+    /// Se envía como <c>multipart/form-data</c> con el campo <c>file</c> (JPEG, PNG o WebP). El servidor
+    /// valida la extensión, la firma y el contenido real del archivo, genera el nombre con el que se
+    /// almacena y la URL pública; no usa el nombre ni el tipo de contenido del cliente.
+    /// Cualquier persona autenticada con cuenta activa (y por tanto con el correo verificado) puede cargar imágenes:
+    /// no hace falta ningún permiso administrativo. Hay un límite de cargas por persona (429). Cada carga queda
+    /// registrada con quien la hizo.
+    /// Quien administra la sede (<c>branches:manage-images</c> con cobertura de la sede) además puede marcarla como
+    /// principal (<c>isPrimary</c>), elegir su posición (<c>sortOrder</c>) y, si la sede no tenía imagen principal,
+    /// esta pasa a serlo. Para el resto, <c>isPrimary</c> y <c>sortOrder</c> se ignoran: la imagen se agrega al final y
+    /// no es la principal. Editar, reordenar, desactivar o cambiar la principal sigue reservado a quien administra la sede.
+    /// Para registrar una imagen que ya está alojada en otro sitio se usa <c>POST …/images</c> con JSON.
+    /// </remarks>
+    /// <response code="201">Imagen cargada correctamente.</response>
+    /// <response code="400">Datos inválidos o archivo dañado.</response>
+    /// <response code="404">No se encontró la sede indicada.</response>
+    /// <response code="409">La sede ya tiene el máximo de imágenes activas.</response>
+    /// <response code="413">El archivo supera el tamaño máximo permitido.</response>
+    /// <response code="415">El archivo no es una imagen JPEG, PNG o WebP.</response>
+    /// <response code="429">Se superó el límite de cargas por persona. Ver la cabecera <c>Retry-After</c>.</response>
+    /// <response code="503">El almacenamiento no está disponible o la galería está ocupada.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    [HttpPost("api/v1/branches/{branchId}/images/upload")]
+    [Authorize(Policy = PermissionCodes.MediaUploadImages)]
+    [EnableRateLimiting(RateLimitingExtensions.ImageUploadPolicyName)]
+    [ImageUploadRequestLimit]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType<BranchImageResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Upload(
+        Guid branchId,
+        [FromForm] UploadBranchImageForm form,
+        CancellationToken cancellationToken)
+    {
+        await using Stream? content = form.File?.OpenReadStream();
+
+        var command = new UploadBranchImageCommand(
+            branchId,
+            content,
+            form.File?.FileName,
+            form.AlternativeText,
+            form.IsPrimary,
+            form.SortOrder);
+
+        Result<BranchImageResponse> result = await mediator.Send(command, cancellationToken);
+
+        if (result.IsFailure)
+        {
+            return result.ToProblemResult();
+        }
+
+        return CreatedAtAction(
+            nameof(GetByBranch),
+            new { branchId },
+            result.Value);
+    }
+
+    /// <summary>
     /// Actualiza los metadatos de una imagen de sede.
     /// </summary>
     /// <param name="branchId">Identificador de la sede.</param>
@@ -107,7 +193,12 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     /// <response code="204">Metadatos actualizados correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la sede o la imagen.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("api/v1/branches/{branchId}/images/{imageId}")]
+    [Authorize(Policy = PermissionCodes.BranchesManageImages)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -147,7 +238,12 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     /// <response code="400">Identificador con formato inválido.</response>
     /// <response code="404">No se encontró la sede o la imagen.</response>
     /// <response code="409">La imagen está inactiva y no puede ser principal.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("api/v1/branches/{branchId}/images/{imageId}/primary")]
+    [Authorize(Policy = PermissionCodes.BranchesManageImages)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -180,7 +276,12 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     /// <response code="204">Estado actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la sede o la imagen.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("api/v1/branches/{branchId}/images/{imageId}/status")]
+    [Authorize(Policy = PermissionCodes.BranchesManageImages)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -213,7 +314,12 @@ public sealed class BranchImagesController(IMediator mediator) : ControllerBase
     /// <response code="204">Orden actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la sede o alguna imagen.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("api/v1/branches/{branchId}/images/order")]
+    [Authorize(Policy = PermissionCodes.BranchesManageImages)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -251,6 +357,24 @@ public sealed record CreateBranchImageRequest(
     string? AlternativeText,
     bool IsPrimary,
     int SortOrder);
+
+/// <summary>
+/// Datos para cargar un archivo de imagen en la galería de una sede.
+/// </summary>
+public sealed class UploadBranchImageForm
+{
+    /// <summary>Archivo de imagen (JPEG, PNG o WebP).</summary>
+    public IFormFile? File { get; set; }
+
+    /// <summary>Texto alternativo de la imagen.</summary>
+    public string? AlternativeText { get; set; }
+
+    /// <summary>Indica si debe ser la imagen principal de la sede.</summary>
+    public bool IsPrimary { get; set; }
+
+    /// <summary>Orden de presentación; si se omite se agrega al final.</summary>
+    public int? SortOrder { get; set; }
+}
 
 /// <summary>
 /// Datos para actualizar los metadatos de una imagen de sede.

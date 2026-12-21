@@ -203,7 +203,7 @@ El envío usa SMTP a través de MailKit. La configuración SMTP **no** se valida
 
 Ningún secreto se versiona: `appsettings.json` solo contiene cadenas vacías. La estructura de la tabla `dbo.UsuarioVerificacionesCorreo` se aplica con la migración `AddUserEmailVerifications`.
 
-> ⚠️ **HTTPS obligatorio.** Contraseñas, tokens y códigos de verificación no deben viajar por HTTP plano. El repositorio no incluye hoy configuración TLS (ni `UseHttpsRedirection`, ni `ForwardedHeaders`, ni certificados), y la API pública está expuesta solo sobre HTTP. **El despliegue de la autenticación y de la verificación de correo queda bloqueado hasta configurar HTTPS.** Detalles: [Autenticación Móvil — API](docs/api/authentication-api.md) y [Verificación de Correo — API](docs/api/email-verification-api.md).
+> 🔒 **HTTPS obligatorio.** Contraseñas, tokens y códigos de verificación no deben viajar por HTTP plano. La API se publica sobre HTTPS terminado en IIS; la configuración del certificado vive en IIS, no en este repositorio. Detalles: [Autenticación Móvil — API](docs/api/authentication-api.md) y [Verificación de Correo — API](docs/api/email-verification-api.md).
 
 ## Convenciones
 

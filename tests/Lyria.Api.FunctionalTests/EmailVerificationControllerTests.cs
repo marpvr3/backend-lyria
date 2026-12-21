@@ -129,6 +129,7 @@ public class EmailVerificationControllerTests : IDisposable
                 services.AddSingleton<IEmailSender>(harness.EmailSender);
                 services.AddSingleton<IUserRefreshTokenRepository>(harness.Sessions);
                 services.AddSingleton<IAuthenticationSessionWriter>(harness.SessionWriter);
+                services.AddSingleton<IAuthorizationReadService>(new UserRepositoryBackedGrantReader(harness.Users));
             });
         });
 
@@ -806,22 +807,23 @@ public class EmailVerificationControllerTests : IDisposable
     private sealed class FakeSessionWriter(FakeSessionRepository sessions)
         : IAuthenticationSessionWriter
     {
-        public Task CompleteLoginAsync(
+        public Task<SessionWriteOutcome> CompleteLoginAsync(
             User user,
             Domain.Users.RefreshTokens.UserRefreshToken session,
             CancellationToken cancellationToken)
         {
             sessions.Add(session);
-            return Task.CompletedTask;
+            return Task.FromResult(SessionWriteOutcome.Committed);
         }
 
-        public Task RotateAsync(
+        public Task<SessionWriteOutcome> RotateAsync(
             Domain.Users.RefreshTokens.UserRefreshToken revokedSession,
             Domain.Users.RefreshTokens.UserRefreshToken createdSession,
+            int expectedSecurityVersion,
             CancellationToken cancellationToken)
         {
             sessions.Add(createdSession);
-            return Task.CompletedTask;
+            return Task.FromResult(SessionWriteOutcome.Committed);
         }
 
         public Task RevokeAsync(

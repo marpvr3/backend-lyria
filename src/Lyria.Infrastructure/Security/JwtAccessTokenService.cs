@@ -25,8 +25,10 @@ internal sealed class JwtAccessTokenService(
     private readonly JwtOptions _options = options.Value;
     private readonly JsonWebTokenHandler _tokenHandler = new();
 
-    public AccessToken Issue(UserId userId)
+    public AccessToken Issue(UserId userId, int securityVersion)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(securityVersion);
+
         // Se trunca a segundos porque los claims temporales de un JWT tienen precisión
         // de segundo: así la expiración anunciada al cliente coincide exactamente con
         // el claim exp del token.
@@ -51,7 +53,11 @@ internal sealed class JwtAccessTokenService(
                 [JwtRegisteredClaimNames.Sub] =
                     userId.Value.ToString(),
                 [JwtRegisteredClaimNames.Jti] =
-                    Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture)
+                    Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture),
+
+                // Versión de seguridad vigente al emitir: el motor la compara con la de la cuenta en cada
+                // petición. Solo la versión; nunca roles ni permisos.
+                [SecurityVersionPolicy.ClaimName] = securityVersion
             }
         };
 

@@ -9,6 +9,9 @@ internal sealed class FakeEstablishmentRepository : IEstablishmentRepository
     public IReadOnlyList<Establishment> Added => _establishments;
     public int SaveChangesCallCount { get; private set; }
 
+    /// <summary>Se invoca al iniciar cada guardado.</summary>
+    public Action? OnSave { get; set; }
+
     public Task<Establishment?> GetByIdAsync(
         EstablishmentId id,
         CancellationToken cancellationToken)
@@ -38,6 +41,7 @@ internal sealed class FakeEstablishmentRepository : IEstablishmentRepository
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        OnSave?.Invoke();
         SaveChangesCallCount++;
         return Task.CompletedTask;
     }

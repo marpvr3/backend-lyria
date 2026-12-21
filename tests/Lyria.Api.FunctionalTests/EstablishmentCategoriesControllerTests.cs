@@ -25,6 +25,8 @@ public class EstablishmentCategoriesControllerTests
     private readonly FakeReadService _fakeReadService;
     private readonly FakeRepository _fakeRepository;
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     public EstablishmentCategoriesControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -66,12 +68,14 @@ public class EstablishmentCategoriesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentCategoryReadService>(_fakeReadService);
                 services.AddSingleton<IEstablishmentCategoryRepository>(_fakeRepository);
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     // --- GET /api/v1/establishment-categories ---

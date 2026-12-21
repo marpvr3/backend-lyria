@@ -1,3 +1,4 @@
+using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Common.Errors;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.Users;
@@ -12,9 +13,10 @@ public sealed class GetCurrentUserTests
 {
     private readonly FakeCurrentUser _currentUser = new();
     private readonly FakeUserReadService _readService = new();
+    private FixedPermissionEvaluator _evaluator = new(AuthorizationOutcome.Allowed);
 
     private GetCurrentUserQueryHandler CreateHandler() =>
-        new(_currentUser, _readService);
+        new(_currentUser, _evaluator, _readService);
 
     private async Task<Result<CurrentUserResponse>> HandleAsync() =>
         await CreateHandler().Handle(
@@ -107,5 +109,87 @@ public sealed class GetCurrentUserTests
         Assert.True(result.IsSuccess);
         Assert.Equal(authenticated.Value, result.Value.UserId);
         Assert.NotEqual(other.Value, result.Value.UserId);
+    }
+
+    // --- Cuenta no activa (ADR-024): 401 sin revelar el estado ---
+
+    [Theory]
+    [InlineData(AuthorizationOutcome.Unauthenticated)]
+    [InlineData(AuthorizationOutcome.Denied)]
+    public async Task GetCurrentUser_WhenTheAccountIsNotActive_Answers401_WithoutTheProfile(AuthorizationOutcome outcome)
+    {
+        var userId = UserId.New();
+        SeedUser(userId);
+        _currentUser.UserId = userId;
+        _evaluator = new FixedPermissionEvaluator(outcome);
+
+        Result<CurrentUserResponse> result = await HandleAsync();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Authentication.NotAuthenticated", result.Error.Code);
+        Assert.Equal(ErrorType.Unauthorized, result.Error.Type);
+        // El mensaje es el mismo que el de un token inválido: no distingue suspendida, eliminada ni inexistente.
+        Assert.DoesNotContain("Suspended", result.Error.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Deleted", result.Error.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, _evaluator.Calls);
+    }
+
+    [Fact]
+    public async Task GetCurrentUser_TheAccountDecision_IsTakenForTheAuthenticatedIdentityOnly()
+    {
+        var userId = UserId.New();
+        SeedUser(userId);
+        _currentUser.UserId = userId;
+        var recording = new RecordingEvaluator();
+
+        _evaluator = null!;
+        var handler = new GetCurrentUserQueryHandler(_currentUser, recording, _readService);
+
+        await handler.Handle(new GetCurrentUserQuery(), TestContext.Current.CancellationToken);
+
+        AccessRequirement requirement = Assert.Single(recording.Requirements);
+        Assert.Equal(Lyria.Domain.Permissions.PermissionCodes.ProfilesReadOwn, requirement.PermissionCode);
+        Assert.Equal(AuthorizationTargetKind.Owner, requirement.Target.Kind);
+        Assert.Equal(userId, requirement.Target.OwnerId);
+    }
+
+    [Fact]
+    public async Task GetCurrentUser_WhenTheEvaluatorFails_TheFailurePropagates_AndNoProfileIsReturned()
+    {
+        var userId = UserId.New();
+        SeedUser(userId);
+        _currentUser.UserId = userId;
+        _evaluator = new FixedPermissionEvaluator(AuthorizationOutcome.Allowed)
+        {
+            Failure = new InvalidOperationException("Server=interno;Password=secreto")
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(HandleAsync);
+    }
+
+    [Fact]
+    public async Task GetCurrentUser_WithoutIdentity_NeverConsultsTheEvaluator()
+    {
+        _currentUser.UserId = null;
+
+        Result<CurrentUserResponse> result = await HandleAsync();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(0, _evaluator.Calls);
+    }
+
+    private sealed class RecordingEvaluator : IPermissionEvaluator
+    {
+        public List<AccessRequirement> Requirements { get; } = [];
+
+        public ValueTask<AuthorizationOutcome> EvaluateAccessAsync(string permissionCode, CancellationToken cancellationToken) =>
+            new(AuthorizationOutcome.Allowed);
+
+        public ValueTask<AuthorizationOutcome> EvaluateAsync(AccessRequirement required, CancellationToken cancellationToken)
+        {
+            Requirements.Add(required);
+
+            return new(AuthorizationOutcome.Allowed);
+        }
     }
 }

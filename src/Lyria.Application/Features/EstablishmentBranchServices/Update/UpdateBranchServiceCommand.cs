@@ -1,4 +1,7 @@
 using Lyria.Application.Abstractions.Messaging;
+using Lyria.Application.Abstractions.Security;
+using Lyria.Application.Common.Authorization;
+using Lyria.Domain.Permissions;
 
 namespace Lyria.Application.Features.EstablishmentBranchServices.Update;
 
@@ -6,4 +9,9 @@ public sealed record UpdateBranchServiceCommand(
     Guid BranchId,
     Guid ServiceId,
     bool IsAvailable,
-    string? Observation) : ICommand;
+    string? Observation) : ICommand,
+    IAuthorizedRequest
+{
+    public IReadOnlyList<AccessRequirement> AccessRequirements =>
+        AdministrativeAccess.ForBranch(PermissionCodes.BranchesManageServices, BranchId);
+}

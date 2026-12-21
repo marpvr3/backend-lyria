@@ -29,6 +29,8 @@ try
     // de modo que la API nunca atienda solicitudes con una estructura incompleta.
     await app.ApplyPendingMigrationsAsync();
 
+    app.LogEmailConfigurationStatus();
+
     app.UseLyriaPipeline();
 
     app.Run();

@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common;
 using Lyria.Application.Common.Results;
@@ -7,8 +8,10 @@ using Lyria.Application.Features.Services.GetById;
 using Lyria.Application.Features.Services.List;
 using Lyria.Application.Features.Services.Update;
 using Lyria.Application.Features.Services.UpdateStatus;
+using Lyria.Domain.Permissions;
 using Lyria.Domain.Services;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -38,7 +41,12 @@ public sealed class ServicesController(IMediator mediator) : ControllerBase
     /// <response code="201">Servicio creado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="409">Ya existe un servicio con el mismo nombre.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPost]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -76,7 +84,12 @@ public sealed class ServicesController(IMediator mediator) : ControllerBase
     /// <returns>Lista paginada de servicios.</returns>
     /// <response code="200">Lista paginada de servicios.</response>
     /// <response code="400">Parámetros de consulta inválidos.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">Operación contenida: no está habilitada para ningún usuario.</response>
     [HttpGet]
+    [Authorize(Policy = PermissionPolicies.ContainedPolicyName)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<PagedResponse<ServiceListItemResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> List(
@@ -106,7 +119,12 @@ public sealed class ServicesController(IMediator mediator) : ControllerBase
     /// <response code="200">Servicio encontrado.</response>
     /// <response code="400">Identificador con formato inválido.</response>
     /// <response code="404">No se encontró el servicio.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">Operación contenida: no está habilitada para ningún usuario.</response>
     [HttpGet("{serviceId}")]
+    [Authorize(Policy = PermissionPolicies.ContainedPolicyName)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ServiceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -136,7 +154,12 @@ public sealed class ServicesController(IMediator mediator) : ControllerBase
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró el servicio.</response>
     /// <response code="409">Ya existe otro servicio con el mismo nombre.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("{serviceId}")]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -173,7 +196,12 @@ public sealed class ServicesController(IMediator mediator) : ControllerBase
     /// <response code="204">Estado actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró el servicio.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("{serviceId}/status")]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

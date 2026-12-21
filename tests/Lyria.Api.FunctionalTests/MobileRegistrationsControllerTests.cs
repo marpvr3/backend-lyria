@@ -623,7 +623,7 @@ public class MobileRegistrationsControllerTests
     // --- Separación respecto al flujo administrativo ---
 
     [Fact]
-    public async Task AdminUserCreation_DoesNotAssignAnyRole()
+    public async Task AdminUserCreation_IsContained_AndNeverUsesTheMobileRegistrationWriter()
     {
         Harness harness = CreateHarness();
 
@@ -641,10 +641,9 @@ public class MobileRegistrationsControllerTests
         HttpResponseMessage response = await harness.Client.PostAsJsonAsync(
             AdminUsersPath, request, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-
-        // El flujo administrativo no pasa por el coordinador transaccional móvil
-        // y por tanto no asigna automáticamente el rol base.
+        // POST /users está contenido (matriz, fila 15): sin token responde 401 y nunca crea nada. El
+        // flujo administrativo tampoco pasa por el coordinador transaccional móvil ni asigna el rol base.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(0, harness.Writer.RegisterCallCount);
         Assert.Null(harness.Writer.CommittedUserRole);
     }

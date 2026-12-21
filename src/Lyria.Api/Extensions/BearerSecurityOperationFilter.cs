@@ -42,11 +42,14 @@ internal sealed class BearerSecurityOperationFilter : IOperationFilter
             return;
         }
 
+        // La referencia DEBE estar enlazada al documento que se genera (context.Document): sin documento anfitrión
+        // Microsoft.OpenApi 2.x no puede resolverla al serializar y omite la clave, de modo que el requisito queda
+        // vacío («security»: [ {} ]) y Swagger UI no envía la cabecera Authorization en ninguna operación.
         operation.Security =
         [
             new OpenApiSecurityRequirement
             {
-                [new OpenApiSecuritySchemeReference(SchemeName)] = []
+                [new OpenApiSecuritySchemeReference(SchemeName, context.Document)] = []
             }
         ];
     }

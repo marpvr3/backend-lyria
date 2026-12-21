@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.EstablishmentBranchServices;
@@ -19,6 +20,8 @@ namespace Lyria.Api.FunctionalTests;
 public class BranchServicesControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     private static readonly Guid BranchIdGuid = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid ServiceIdGuid = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
@@ -73,7 +76,7 @@ public class BranchServicesControllerTests
             "https://cdn.lyria.com/icons/delivery.svg",
             true, "Disponible de lunes a viernes.", true, DateTime.UtcNow, null));
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -86,12 +89,15 @@ public class BranchServicesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentBranchRepository>(branchRepository);
                 services.AddSingleton<IServiceRepository>(serviceRepository);
                 services.AddSingleton<IEstablishmentBranchServiceRepository>(branchServiceRepository);
                 services.AddSingleton<IEstablishmentBranchServiceReadService>(branchServiceReadService);
             });
-        }).CreateClient();
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     [Fact]
@@ -185,88 +191,6 @@ public class BranchServicesControllerTests
         string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         using var doc = JsonDocument.Parse(json);
         Assert.Equal("EstablishmentBranchService.AlreadyExists", doc.RootElement.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    public async Task Get_List_Returns200WithData()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.GetProperty("items").GetArrayLength() > 0);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsPagination()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services?page=1&pageSize=1",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.True(doc.RootElement.GetProperty("page").GetInt32() >= 1);
-    }
-
-    [Fact]
-    public async Task Get_List_FiltersActiveQuery()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services?isActive=true",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_List_FiltersAvailableQuery()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services?isAvailable=true",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_List_SupportsSearch()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services?search=Delivery",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_ByIds_Existing_Returns200()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services/{ServiceIdGuid}",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("Delivery", doc.RootElement.GetProperty("serviceName").GetString());
-    }
-
-    [Fact]
-    public async Task Get_ByIds_NonExistent_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/services/{Guid.NewGuid()}",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
@@ -397,6 +321,68 @@ public class BranchServicesControllerTests
     }
 
     // Fake implementations for tests
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_List_ReturnsPagedData()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchServicesController>(
+            _factory, c => c.List(BranchIdGuid, null, null, null, 1, 20, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.GetProperty("items").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task Contract_List_SupportsPagination()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchServicesController>(
+            _factory, c => c.List(BranchIdGuid, null, null, null, 1, 1, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.GetProperty("page").GetInt32() >= 1);
+    }
+
+    [Fact]
+    public async Task Contract_List_AcceptsEveryFilter()
+    {
+        foreach (var call in new Func<BranchServicesController, Task<Microsoft.AspNetCore.Mvc.IActionResult>>[]
+                 {
+                     c => c.List(BranchIdGuid, null, true, null, 1, 20, Token),
+                     c => c.List(BranchIdGuid, null, null, true, 1, 20, Token),
+                     c => c.List(BranchIdGuid, "Delivery", null, null, 1, 20, Token)
+                 })
+        {
+            var outcome = await ControllerInvoker.InvokeAsync(_factory, call);
+
+            Assert.Equal(200, outcome.Status);
+        }
+    }
+
+    [Fact]
+    public async Task Contract_GetByIds_ExistingAssignment_IncludesTheServiceName()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchServicesController>(
+            _factory, c => c.GetByIds(BranchIdGuid, ServiceIdGuid, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal("Delivery", outcome.Json.GetProperty("serviceName").GetString());
+    }
+
+    [Fact]
+    public async Task Contract_GetByIds_NonExistentAssignment_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchServicesController>(
+            _factory, c => c.GetByIds(BranchIdGuid, Guid.NewGuid(), Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
 
     private sealed class FakeBranchRepository : IEstablishmentBranchRepository
     {

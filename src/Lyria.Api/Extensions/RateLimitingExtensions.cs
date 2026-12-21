@@ -92,6 +92,143 @@ public sealed class EmailVerificationConfirmRateLimitOptions
 }
 
 /// <summary>
+/// Opciones de limitación de solicitudes del cambio de contraseña propio.
+/// Se configura bajo la sección "RateLimiting:PasswordChange"; sin configuración se usan estos valores.
+/// </summary>
+/// <remarks>
+/// Es el límite por PERSONA AUTENTICADA (claim <c>sub</c> de un access token ya validado, nunca un valor del cliente).
+/// Cada solicitud cuenta, también las exitosas. Es un limitador en memoria por instancia, como el resto: se reinicia
+/// con el proceso y no se comparte entre instancias.
+/// </remarks>
+public sealed class PasswordChangeRateLimitOptions
+{
+    /// <summary>
+    /// Nombre de la sección en la configuración.
+    /// </summary>
+    public const string SectionName = "RateLimiting:PasswordChange";
+
+    /// <summary>
+    /// Solicitudes permitidas por ventana y por persona.
+    /// </summary>
+    [Range(1, int.MaxValue, ErrorMessage =
+        "El límite de solicitudes (RateLimiting:PasswordChange:PermitLimit) debe ser mayor que cero.")]
+    public int PermitLimit { get; set; } = 5;
+
+    /// <summary>
+    /// Duración de la ventana, en segundos.
+    /// </summary>
+    [Range(1, int.MaxValue, ErrorMessage =
+        "La ventana (RateLimiting:PasswordChange:WindowSeconds) debe ser mayor que cero.")]
+    public int WindowSeconds { get; set; } = 900;
+}
+
+/// <summary>
+/// Opciones de limitación de la SOLICITUD de cambio de correo propio (sección "RateLimiting:EmailChangeRequest").
+/// </summary>
+/// <remarks>
+/// Por persona autenticada. Es una capa en memoria por instancia; el límite real es el persistido por cuenta (intervalo
+/// mínimo y tope por ventana en <c>CambiosCorreo</c>), que no se elude cambiando de instancia o reiniciando el proceso.
+/// 3 por 15 minutos: cada solicitud verifica una contraseña y envía un correo.
+/// </remarks>
+public sealed class EmailChangeRequestRateLimitOptions
+{
+    public const string SectionName = "RateLimiting:EmailChangeRequest";
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "El límite de solicitudes (RateLimiting:EmailChangeRequest:PermitLimit) debe ser mayor que cero.")]
+    public int PermitLimit { get; set; } = 3;
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "La ventana (RateLimiting:EmailChangeRequest:WindowSeconds) debe ser mayor que cero.")]
+    public int WindowSeconds { get; set; } = 900;
+}
+
+/// <summary>
+/// Opciones de limitación de la CONFIRMACIÓN de cambio de correo propio (sección "RateLimiting:EmailChangeConfirm").
+/// </summary>
+/// <remarks>
+/// Por persona autenticada. Se suma al máximo de intentos fallidos persistido por solicitud, que es la defensa real
+/// contra el recorrido del espacio de seis dígitos. 10 por 15 minutos.
+/// </remarks>
+public sealed class EmailChangeConfirmRateLimitOptions
+{
+    public const string SectionName = "RateLimiting:EmailChangeConfirm";
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "El límite de solicitudes (RateLimiting:EmailChangeConfirm:PermitLimit) debe ser mayor que cero.")]
+    public int PermitLimit { get; set; } = 10;
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "La ventana (RateLimiting:EmailChangeConfirm:WindowSeconds) debe ser mayor que cero.")]
+    public int WindowSeconds { get; set; } = 900;
+}
+
+/// <summary>
+/// Opciones de limitación de la SOLICITUD de restablecimiento de contraseña (sección "RateLimiting:PasswordResetRequest").
+/// </summary>
+/// <remarks>
+/// Por dirección IP (el endpoint es anónimo). Es una capa en memoria por instancia que NO depende de la existencia de la
+/// cuenta: el 429 llega igual para cualquier correo. El límite por cuenta es el persistido (intervalo y tope por ventana en
+/// <c>RestablecimientosContrasena</c>), que se aplica de forma silenciosa (la respuesta pública no cambia) para no revelar si
+/// la cuenta existe. 5 por 15 minutos: cada solicitud elegible provoca un correo.
+/// </remarks>
+public sealed class PasswordResetRequestRateLimitOptions
+{
+    public const string SectionName = "RateLimiting:PasswordResetRequest";
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "El límite de solicitudes (RateLimiting:PasswordResetRequest:PermitLimit) debe ser mayor que cero.")]
+    public int PermitLimit { get; set; } = 5;
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "La ventana (RateLimiting:PasswordResetRequest:WindowSeconds) debe ser mayor que cero.")]
+    public int WindowSeconds { get; set; } = 900;
+}
+
+/// <summary>
+/// Opciones de limitación de la CONFIRMACIÓN de restablecimiento de contraseña (sección "RateLimiting:PasswordResetConfirm").
+/// </summary>
+/// <remarks>
+/// Por dirección IP. Se suma al máximo de intentos fallidos persistido por solicitud, que es la defensa real contra el
+/// recorrido del espacio de seis dígitos. 10 por 15 minutos.
+/// </remarks>
+public sealed class PasswordResetConfirmRateLimitOptions
+{
+    public const string SectionName = "RateLimiting:PasswordResetConfirm";
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "El límite de solicitudes (RateLimiting:PasswordResetConfirm:PermitLimit) debe ser mayor que cero.")]
+    public int PermitLimit { get; set; } = 10;
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "La ventana (RateLimiting:PasswordResetConfirm:WindowSeconds) debe ser mayor que cero.")]
+    public int WindowSeconds { get; set; } = 900;
+}
+
+/// <summary>
+/// Opciones de limitación de las CARGAS de imagen (sección "RateLimiting:ImageUpload"): logotipo y galería de sede.
+/// </summary>
+/// <remarks>
+/// Por PERSONA AUTENTICADA (claim <c>sub</c> de un access token ya validado, nunca un valor del cliente). Cada solicitud
+/// cuenta, también las rechazadas por formato, tamaño o contenido: así probar archivos inválidos no es una forma de
+/// eludir el límite. 10 por 15 minutos (40 por hora, como máximo 200 MB por persona y hora con el tamaño
+/// predeterminado de 5 MB). Es un limitador en memoria por instancia, como el resto: se reinicia con el proceso y no se
+/// comparte entre instancias; el máximo de imágenes activas por sede se comprueba contra la base de datos.
+/// </remarks>
+public sealed class ImageUploadRateLimitOptions
+{
+    public const string SectionName = "RateLimiting:ImageUpload";
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "El límite de solicitudes (RateLimiting:ImageUpload:PermitLimit) debe ser mayor que cero.")]
+    public int PermitLimit { get; set; } = 10;
+
+    [Range(1, int.MaxValue, ErrorMessage =
+        "La ventana (RateLimiting:ImageUpload:WindowSeconds) debe ser mayor que cero.")]
+    public int WindowSeconds { get; set; } = 900;
+}
+
+/// <summary>
 /// Registro de las políticas de limitación de solicitudes.
 /// </summary>
 /// <remarks>
@@ -120,6 +257,36 @@ public static class RateLimitingExtensions
         "LyriaEmailVerificationConfirmRateLimit";
 
     /// <summary>
+    /// Política de limitación del cambio de contraseña propio (por persona autenticada).
+    /// </summary>
+    public const string PasswordChangePolicyName = "LyriaPasswordChangeRateLimit";
+
+    /// <summary>
+    /// Política de limitación de la solicitud de cambio de correo propio (por persona autenticada).
+    /// </summary>
+    public const string EmailChangeRequestPolicyName = "LyriaEmailChangeRequestRateLimit";
+
+    /// <summary>
+    /// Política de limitación de la confirmación de cambio de correo propio (por persona autenticada).
+    /// </summary>
+    public const string EmailChangeConfirmPolicyName = "LyriaEmailChangeConfirmRateLimit";
+
+    /// <summary>
+    /// Política de limitación de la solicitud de restablecimiento de contraseña (por dirección IP).
+    /// </summary>
+    public const string PasswordResetRequestPolicyName = "LyriaPasswordResetRequestRateLimit";
+
+    /// <summary>
+    /// Política de limitación de la confirmación de restablecimiento de contraseña (por dirección IP).
+    /// </summary>
+    public const string PasswordResetConfirmPolicyName = "LyriaPasswordResetConfirmRateLimit";
+
+    /// <summary>
+    /// Política de limitación de las cargas de imagen (por persona autenticada).
+    /// </summary>
+    public const string ImageUploadPolicyName = "LyriaImageUploadRateLimit";
+
+    /// <summary>
     /// Registra las políticas nombradas de autenticación y verificación de correo.
     /// </summary>
     public static IServiceCollection AddLyriaRateLimiting(
@@ -138,6 +305,36 @@ public static class RateLimitingExtensions
 
         services.AddOptions<EmailVerificationConfirmRateLimitOptions>()
             .Bind(configuration.GetSection(EmailVerificationConfirmRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<PasswordChangeRateLimitOptions>()
+            .Bind(configuration.GetSection(PasswordChangeRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<EmailChangeRequestRateLimitOptions>()
+            .Bind(configuration.GetSection(EmailChangeRequestRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<EmailChangeConfirmRateLimitOptions>()
+            .Bind(configuration.GetSection(EmailChangeConfirmRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<PasswordResetRequestRateLimitOptions>()
+            .Bind(configuration.GetSection(PasswordResetRequestRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<PasswordResetConfirmRateLimitOptions>()
+            .Bind(configuration.GetSection(PasswordResetConfirmRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<ImageUploadRateLimitOptions>()
+            .Bind(configuration.GetSection(ImageUploadRateLimitOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
@@ -186,6 +383,52 @@ public static class RateLimitingExtensions
                 return CreatePartition(
                     httpContext, limits.PermitLimit, limits.WindowSeconds);
             });
+
+            options.AddPolicy(PasswordChangePolicyName, httpContext =>
+            {
+                PasswordChangeRateLimitOptions limits = Resolve<PasswordChangeRateLimitOptions>(httpContext);
+
+                return CreatePartition(
+                    httpContext, limits.PermitLimit, limits.WindowSeconds, ResolveAuthenticatedPartitionKey(httpContext));
+            });
+
+            options.AddPolicy(EmailChangeRequestPolicyName, httpContext =>
+            {
+                EmailChangeRequestRateLimitOptions limits = Resolve<EmailChangeRequestRateLimitOptions>(httpContext);
+
+                return CreatePartition(
+                    httpContext, limits.PermitLimit, limits.WindowSeconds, ResolveAuthenticatedPartitionKey(httpContext));
+            });
+
+            options.AddPolicy(EmailChangeConfirmPolicyName, httpContext =>
+            {
+                EmailChangeConfirmRateLimitOptions limits = Resolve<EmailChangeConfirmRateLimitOptions>(httpContext);
+
+                return CreatePartition(
+                    httpContext, limits.PermitLimit, limits.WindowSeconds, ResolveAuthenticatedPartitionKey(httpContext));
+            });
+
+            options.AddPolicy(PasswordResetRequestPolicyName, httpContext =>
+            {
+                PasswordResetRequestRateLimitOptions limits = Resolve<PasswordResetRequestRateLimitOptions>(httpContext);
+
+                return CreatePartition(httpContext, limits.PermitLimit, limits.WindowSeconds);
+            });
+
+            options.AddPolicy(PasswordResetConfirmPolicyName, httpContext =>
+            {
+                PasswordResetConfirmRateLimitOptions limits = Resolve<PasswordResetConfirmRateLimitOptions>(httpContext);
+
+                return CreatePartition(httpContext, limits.PermitLimit, limits.WindowSeconds);
+            });
+
+            options.AddPolicy(ImageUploadPolicyName, httpContext =>
+            {
+                ImageUploadRateLimitOptions limits = Resolve<ImageUploadRateLimitOptions>(httpContext);
+
+                return CreatePartition(
+                    httpContext, limits.PermitLimit, limits.WindowSeconds, ResolveAuthenticatedPartitionKey(httpContext));
+            });
         });
 
         return services;
@@ -203,9 +446,10 @@ public static class RateLimitingExtensions
     private static RateLimitPartition<string> CreatePartition(
         HttpContext httpContext,
         int permitLimit,
-        int windowSeconds) =>
+        int windowSeconds,
+        string? partitionKey = null) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            ResolvePartitionKey(httpContext),
+            partitionKey ?? ResolvePartitionKey(httpContext),
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permitLimit,
@@ -217,6 +461,23 @@ public static class RateLimitingExtensions
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 AutoReplenishment = true
             });
+
+    /// <summary>
+    /// Clave de partición por persona AUTENTICADA: el claim <c>sub</c> del principal que ya validó JwtBearer (firma,
+    /// emisor, audiencia y vigencia). Nunca se lee del cuerpo, la ruta ni una cabecera sin validar: de lo contrario
+    /// cualquiera podría consumir la cuota de otra persona. Sin identidad válida se recurre a la dirección remota.
+    /// Requiere que el limitador se ejecute DESPUÉS de <c>UseAuthentication</c>.
+    /// </summary>
+    private static string ResolveAuthenticatedPartitionKey(HttpContext httpContext)
+    {
+        string? subject = httpContext.User.Identity is { IsAuthenticated: true }
+            ? httpContext.User.FindFirst("sub")?.Value
+            : null;
+
+        return Guid.TryParse(subject, out Guid userId) && userId != Guid.Empty
+            ? $"user:{userId:N}"
+            : $"ip:{ResolvePartitionKey(httpContext)}";
+    }
 
     /// <summary>
     /// Clave de partición del limitador.

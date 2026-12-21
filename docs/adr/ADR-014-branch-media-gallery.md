@@ -44,3 +44,9 @@ El modelo original tenía `BranchImage` como aggregate root en el módulo de med
 - Protección de invariantes más robusta.
 - La galería debe cargarse para cualquier operación sobre imágenes (aceptable dado el tamaño típico de una galería).
 - Cambio en repositorios: `IBranchImageRepository` → `IBranchMediaGalleryRepository`.
+
+## Nota de implementación
+
+La carga de archivos y el almacenamiento local se implementaron conservando `BranchImage` como entidad independiente
+(no como entidad interna de `BranchMediaGallery`) y con `Url`/`IsActive` en lugar de `PublicUrl`/`Status`. Las
+diferencias, sus motivos y las limitaciones están en [ADR-025](ADR-025-local-image-storage.md).

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Abstractions.Services;
 using Lyria.Application.Common;
@@ -1423,6 +1424,128 @@ public sealed class PublicEstablishmentReadServiceTests : IDisposable
 
         Assert.Empty(result.Items);
         Assert.Equal(0, result.TotalItems);
+    }
+
+    // ──────────────── Imágenes cargadas, logo y selección de la principal ────────────────
+
+    private static async Task<BranchImageId> SeedStoredImage(
+        LyriaDbContext context,
+        EstablishmentBranchId branchId,
+        string key,
+        bool isPrimary = false,
+        int sortOrder = 0)
+    {
+        var id = BranchImageId.New();
+        context.Set<BranchImage>().Add(BranchImage.Create(
+            id, branchId, $"https://api.lyria.test/media/{key}", Path.GetFileName(key), "alt", isPrimary, sortOrder,
+            key, "image/png"));
+        await context.SaveChangesAsync(CancellationToken.None);
+        return id;
+    }
+
+    [Fact]
+    public async Task ListAsync_PrimaryImageUrl_IsTheSameOnEveryCall_WithSeveralBranches()
+    {
+        await using var writeCtx = _fixture.CreateContext();
+        var catId = await SeedCategory(writeCtx);
+        var estId = await SeedEstablishment(writeCtx, catId, "Multi", "multi");
+        var branchA = await SeedBranch(writeCtx, estId, "Sede A");
+        var branchB = await SeedBranch(writeCtx, estId, "Sede B");
+        var branchC = await SeedBranch(writeCtx, estId, "Sede C");
+
+        // La de menor orden gana; con orden igual, la más antigua.
+        await SeedStoredImage(writeCtx, branchA, "branches/a/lejana.png", isPrimary: true, sortOrder: 5);
+        await SeedStoredImage(writeCtx, branchB, "branches/b/ganadora.png", isPrimary: true, sortOrder: 1);
+        await SeedStoredImage(writeCtx, branchC, "branches/c/empatada.png", isPrimary: true, sortOrder: 1);
+
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            await using var readCtx = _fixture.CreateContext();
+            var result = await CreateSut(readCtx).ListAsync(DefaultFilter(), CancellationToken.None);
+
+            Assert.Equal(
+                "https://api.lyria.test/media/branches/b/ganadora.png",
+                Assert.Single(result.Items).PrimaryImageUrl);
+        }
+    }
+
+    [Fact]
+    public async Task ListAsync_PrimaryImageUrl_IgnoresInactiveBranchesAndInactiveImages()
+    {
+        await using var writeCtx = _fixture.CreateContext();
+        var catId = await SeedCategory(writeCtx);
+        var estId = await SeedEstablishment(writeCtx, catId, "Mixto", "mixto");
+        var inactiveBranch = await SeedBranch(writeCtx, estId, "Cerrada", isActive: false);
+        var activeBranch = await SeedBranch(writeCtx, estId, "Abierta");
+
+        await SeedStoredImage(writeCtx, inactiveBranch, "branches/x/de-sede-inactiva.png", isPrimary: true, sortOrder: 0);
+        await SeedStoredImage(writeCtx, activeBranch, "branches/y/vigente.png", isPrimary: true, sortOrder: 9);
+
+        await using var readCtx = _fixture.CreateContext();
+        var result = await CreateSut(readCtx).ListAsync(DefaultFilter(), CancellationToken.None);
+
+        Assert.Equal(
+            "https://api.lyria.test/media/branches/y/vigente.png",
+            Assert.Single(result.Items).PrimaryImageUrl);
+    }
+
+    [Fact]
+    public async Task ListAsync_WithoutAnyPrimaryImage_ReturnsNull_AndTheLogoComesBack()
+    {
+        await using var writeCtx = _fixture.CreateContext();
+        var catId = await SeedCategory(writeCtx);
+        var estId = EstablishmentId.New();
+        var establishment = Establishment.Create(
+            estId, catId, "Con logo", "con-logo", null, null, null, null, null, null);
+        establishment.ReplaceLogo("https://api.lyria.test/media/establishments/e/logo/1.png", "establishments/e/logo/1.png");
+        writeCtx.Set<Establishment>().Add(establishment);
+        await writeCtx.SaveChangesAsync(CancellationToken.None);
+        var branch = await SeedBranch(writeCtx, estId);
+        await SeedStoredImage(writeCtx, branch, "branches/z/no-principal.png", isPrimary: false);
+
+        await using var readCtx = _fixture.CreateContext();
+        var item = Assert.Single((await CreateSut(readCtx).ListAsync(DefaultFilter(), CancellationToken.None)).Items);
+
+        Assert.Null(item.PrimaryImageUrl);
+        Assert.Equal("https://api.lyria.test/media/establishments/e/logo/1.png", item.LogoUrl);
+    }
+
+    [Fact]
+    public async Task GetBySlugAsync_ReturnsUploadedAndExternalImages_TogetherInTheSameOrder()
+    {
+        await using var writeCtx = _fixture.CreateContext();
+        var catId = await SeedCategory(writeCtx);
+        var estId = await SeedEstablishment(writeCtx, catId, "Galeria", "galeria");
+        var branch = await SeedBranch(writeCtx, estId);
+
+        // Una imagen creada antes de esta funcionalidad (URL externa, sin clave) y dos cargadas.
+        await SeedImage(writeCtx, branch, isPrimary: false, sortOrder: 2);
+        await SeedStoredImage(writeCtx, branch, "branches/g/segunda.png", isPrimary: false, sortOrder: 1);
+        await SeedStoredImage(writeCtx, branch, "branches/g/principal.png", isPrimary: true, sortOrder: 3);
+        await SeedStoredImage(writeCtx, branch, "branches/g/inactiva.png", isPrimary: false, sortOrder: 0);
+        var inactive = await writeCtx.Set<BranchImage>().SingleAsync(i => i.StorageKey == "branches/g/inactiva.png", CancellationToken.None);
+        inactive.Deactivate();
+        await writeCtx.SaveChangesAsync(CancellationToken.None);
+
+        await using var readCtx = _fixture.CreateContext();
+        var detail = await CreateSut(readCtx).GetBySlugAsync("galeria", CancellationToken.None);
+
+        var images = Assert.Single(detail!.Branches).Images;
+        Assert.Equal(3, images.Count);
+        Assert.True(images[0].IsPrimary);
+        Assert.EndsWith("principal.png", images[0].Url, StringComparison.Ordinal);
+        Assert.EndsWith("segunda.png", images[1].Url, StringComparison.Ordinal);
+        Assert.StartsWith("https://cdn.lyria.com/", images[2].Url, StringComparison.Ordinal);
+        Assert.DoesNotContain(images, i => i.Url.EndsWith("inactiva.png", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetBySlugAsync_ExposesNoStorageDetails_InTheImageContract()
+    {
+        var properties = typeof(PublicBranchImageResponse).GetProperties().Select(p => p.Name).Order().ToArray();
+
+        Assert.Equal(["AlternativeText", "Id", "IsPrimary", "SortOrder", "Url"], properties);
+        await Task.CompletedTask;
     }
 
     public void Dispose() => _fixture.Dispose();

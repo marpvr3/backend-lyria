@@ -1,6 +1,8 @@
 using Lyria.Application.Abstractions.Messaging;
 using Lyria.Application.Abstractions.Persistence;
+using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Common.Results;
+using Lyria.Application.Features.Authentication;
 using Lyria.Domain.Establishments;
 using Lyria.Domain.Establishments.Branches;
 using Lyria.Domain.Roles;
@@ -10,18 +12,23 @@ using Lyria.Domain.Users.UserRoles;
 namespace Lyria.Application.Features.UserRoles.Assign;
 
 public sealed class AssignRoleToUserCommandHandler(
-    IUserRoleRepository userRoleRepository,
     IUserRepository userRepository,
     IRoleRepository roleRepository,
     IEstablishmentReadService establishmentReadService,
     IEstablishmentBranchReadService branchReadService,
-    TimeProvider timeProvider)
+    IAdministrativeWriter administrativeWriter,
+    ICurrentUser currentUser)
     : ICommandHandler<AssignRoleToUserCommand, UserRoleId>
 {
     public async ValueTask<Result<UserRoleId>> Handle(
         AssignRoleToUserCommand command,
         CancellationToken cancellationToken)
     {
+        if (currentUser.UserId is not { } actor)
+        {
+            return Result.Failure<UserRoleId>(AuthenticationErrors.NotAuthenticated());
+        }
+
         var userId = new UserId(command.UserId);
 
         User? user = await userRepository.GetByIdAsync(userId, cancellationToken);
@@ -86,20 +93,10 @@ public sealed class AssignRoleToUserCommandHandler(
             }
         }
 
-        var id = UserRoleId.New();
-
-        var userRole = UserRole.Assign(
-            id,
-            userId,
-            roleId,
-            scopeType,
-            establishmentId,
-            branchId,
-            timeProvider.GetUtcNow().UtcDateTime);
-
-        await userRoleRepository.AddAsync(userRole, cancellationToken);
-        await userRoleRepository.SaveChangesAsync(cancellationToken);
-
-        return Result.Success(userRole.Id);
+        // La asignacion no se escribe aqui: el escritor administrativo aplica el bloqueo, las guardas
+        // contra el escalamiento, el registro del actor y el evento de seguridad en una transaccion.
+        return await administrativeWriter.AssignRoleAsync(
+            new AssignRoleRequest(actor, userId, roleId, scopeType, establishmentId, branchId),
+            cancellationToken);
     }
 }

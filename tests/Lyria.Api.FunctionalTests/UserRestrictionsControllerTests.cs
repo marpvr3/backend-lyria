@@ -5,6 +5,7 @@ using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.UserRestrictions;
 using Lyria.Application.Features.Users;
+using Lyria.Application.UnitTests.Fakes;
 using Lyria.Domain.Restrictions;
 using Lyria.Domain.Users;
 using Lyria.Domain.Users.UserRestrictions;
@@ -38,6 +39,8 @@ public class UserRestrictionsControllerTests
         new(2026, 8, 2, 5, 0, 0, DateTimeKind.Utc);
 
     private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly TestAccess _access = new(new UserId(UserId1), administrator: false);
 
     private static string BasePath(Guid userId) => $"/api/v1/users/{userId}/restrictions";
 
@@ -106,10 +109,20 @@ public class UserRestrictionsControllerTests
                 services.AddSingleton<IUserRestrictionRepository>(fakeUserRestrictionRepository);
                 services.AddSingleton<IUserReadService>(fakeUserReadService);
                 services.AddSingleton<IUserRestrictionReadService>(fakeUserRestrictionReadService);
+                _access.Install(services);
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
+    }
+
+    // Autentica como otro usuario activo y sin permisos administrativos (cada usuario es solo su propietario).
+    private HttpClient AsUser(Guid userId)
+    {
+        _access.SetUser(new UserId(userId), true);
+
+        return _access.CreateClient(_factory, new UserId(userId));
     }
 
     // --- POST /api/v1/users/{userId}/restrictions ---
@@ -157,7 +170,7 @@ public class UserRestrictionsControllerTests
             ImportanceLevel = "High"
         };
 
-        HttpResponseMessage response = await _client.PostAsJsonAsync(
+        HttpResponseMessage response = await AsUser(NonExistentUserId).PostAsJsonAsync(
             BasePath(NonExistentUserId), request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -278,7 +291,7 @@ public class UserRestrictionsControllerTests
     [Fact]
     public async Task GetByUserId_UserWithoutRestrictions_ReturnsEmptyList()
     {
-        HttpResponseMessage response = await _client.GetAsync(
+        HttpResponseMessage response = await AsUser(UserWithoutRestrictionsId).GetAsync(
             BasePath(UserWithoutRestrictionsId), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -292,7 +305,7 @@ public class UserRestrictionsControllerTests
     [Fact]
     public async Task GetByUserId_NonExistentUser_ReturnsNotFound()
     {
-        HttpResponseMessage response = await _client.GetAsync(
+        HttpResponseMessage response = await AsUser(NonExistentUserId).GetAsync(
             BasePath(NonExistentUserId), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -505,6 +518,10 @@ public class UserRestrictionsControllerTests
 
             return Task.FromResult(found);
         }
+
+        public Task<IReadOnlyList<CurrentUserRestrictionResponse>> ListByActiveUserAsync(
+            UserId userId, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<CurrentUserRestrictionResponse>>([]);
 
         public Task<UserRestrictionResponse?> GetByIdsAsync(
             UserId userId, RestrictionId restrictionId, CancellationToken cancellationToken)

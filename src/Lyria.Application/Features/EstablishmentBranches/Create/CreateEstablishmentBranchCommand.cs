@@ -1,4 +1,6 @@
 using Lyria.Application.Abstractions.Messaging;
+using Lyria.Application.Abstractions.Security;
+using Lyria.Application.Common.Authorization;
 using Lyria.Domain.Establishments.Branches;
 
 namespace Lyria.Application.Features.EstablishmentBranches.Create;
@@ -19,4 +21,9 @@ public sealed record CreateEstablishmentBranchCommand(
     string? Phone,
     string? WhatsApp,
     string? Email,
-    string? TimeZoneId) : ICommand<EstablishmentBranchId>;
+    string? TimeZoneId) : ICommand<EstablishmentBranchId>,
+    IAuthorizedRequest
+{
+    public IReadOnlyList<AccessRequirement> AccessRequirements =>
+        AdministrativeAccess.CreateBranch(EstablishmentId);
+}

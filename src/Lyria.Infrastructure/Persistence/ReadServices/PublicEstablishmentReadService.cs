@@ -306,16 +306,23 @@ internal sealed class PublicEstablishmentReadService(
         var primaryImages = await dbContext.Set<BranchImage>()
             .AsNoTracking()
             .Where(i => branchIds.Contains(i.BranchId) && i.IsActive && i.IsPrimary)
-            .Select(i => new { i.BranchId, i.Url })
+            .Select(i => new { i.BranchId, ImageId = i.Id.Value, i.Url, i.SortOrder, i.CreatedAtUtc })
             .ToListAsync(cancellationToken);
 
+        // Con varias sedes con imagen principal, el establecimiento muestra siempre la misma: la de menor
+        // orden, luego la más antigua y, como desempate final, la de menor identificador.
         var primaryImageByEstablishment = primaryImages
             .Join(branchData,
                 i => i.BranchId,
                 b => b.Id,
-                (i, b) => new { b.EstablishmentId, i.Url })
+                (i, b) => new { b.EstablishmentId, i.Url, i.SortOrder, i.CreatedAtUtc, i.ImageId })
             .GroupBy(x => x.EstablishmentId)
-            .ToDictionary(g => g.Key, g => g.First().Url);
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(x => x.SortOrder)
+                    .ThenBy(x => x.CreatedAtUtc)
+                    .ThenBy(x => x.ImageId)
+                    .First().Url);
 
         // Consultar servicios activos por establecimiento (a través de sedes activas)
         var servicesByEstablishment = await dbContext.Set<EstablishmentBranchService>()

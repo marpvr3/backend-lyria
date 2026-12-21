@@ -1,3 +1,4 @@
+using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Features.Restrictions;
 using Lyria.Application.Features.Restrictions.List;
 using Lyria.Application.UnitTests.Fakes;
@@ -15,7 +16,8 @@ public sealed class ListRestrictionsTests
         _readService.Seed(new RestrictionResponse(Guid.NewGuid(), "Vegano", null, true, DateTime.UtcNow, null));
         _readService.Seed(new RestrictionResponse(Guid.NewGuid(), "Sin TACC", null, false, DateTime.UtcNow, null));
 
-        _handler = new ListRestrictionsQueryHandler(_readService);
+        _handler = new ListRestrictionsQueryHandler(
+            _readService, new FixedPermissionEvaluator(AuthorizationOutcome.Allowed));
     }
 
     [Fact]

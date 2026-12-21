@@ -36,6 +36,7 @@ internal sealed class HttpFailureLoggingMiddleware
         "/token",
         "/refresh-token",
         "/password",
+        "/email-change",
         "/reset-password"
     ];
 

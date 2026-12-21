@@ -1,3 +1,4 @@
+using Lyria.Infrastructure.Notifications;
 using Lyria.Infrastructure.Persistence;
 using Microsoft.Extensions.Options;
 using Serilog;
@@ -44,6 +45,40 @@ public static class WebApplicationExtensions
         return app;
     }
 
+    /// <summary>
+    /// Advierte al arrancar si la configuración SMTP está incompleta.
+    /// </summary>
+    /// <remarks>
+    /// La configuración de correo no se valida al iniciar para no impedir el arranque de un
+    /// ambiente que no envía mensajes. Por eso el problema solo aparecía al primer envío y
+    /// quedaba absorbido por el registro de usuario. Este aviso lo hace visible en cuanto
+    /// arranca la API. Solo se mencionan las claves, nunca sus valores.
+    /// </remarks>
+    public static WebApplication LogEmailConfigurationStatus(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        IReadOnlyList<string> missing = app.Services
+            .GetRequiredService<IOptions<EmailOptions>>()
+            .Value
+            .GetMissingSettings();
+
+        if (missing.Count == 0)
+        {
+            Log.Information("La configuración SMTP está completa.");
+
+            return app;
+        }
+
+        Log.Warning(
+            "La configuración SMTP está incompleta: falta definir {MissingSettings}. " +
+            "Los correos de verificación no se enviarán hasta corregirlo. En IIS defínalas " +
+            "como variables de entorno con doble guion bajo (por ejemplo Email__SmtpHost).",
+            string.Join(", ", missing));
+
+        return app;
+    }
+
     public static WebApplication UseLyriaPipeline(this WebApplication app)
     {
         app.UseMiddleware<HttpFailureLoggingMiddleware>();
@@ -63,19 +98,25 @@ public static class WebApplicationExtensions
             };
         });
 
+        // Los archivos de imagen cargados se publican antes del enrutamiento: son anónimos y no pasan por
+        // autenticación, autorización ni limitador.
+        app.UseLyriaImageStorage();
+
         app.UseRouting();
 
         // CORS debe ejecutarse después de UseRouting y antes de la autorización.
         app.UseCors(CorsExtensions.PolicyName);
 
-        // El limitador se ejecuta después de UseRouting para poder leer del endpoint
-        // seleccionado la política nombrada que declara, y antes de la autenticación
-        // para no gastar trabajo criptográfico en solicitudes que ya se van a rechazar.
-        // Solo afecta a los endpoints que declaran [EnableRateLimiting]: no hay límite global.
-        app.UseRateLimiter();
-
         // La autenticación debe preceder a la autorización, y ambas a MapControllers.
         app.UseAuthentication();
+
+        // El limitador se ejecuta después de UseRouting para poder leer del endpoint seleccionado la política
+        // nombrada que declara, y (desde la entrega 8.2.2) DESPUÉS de la autenticación: el cambio de contraseña
+        // se limita por persona autenticada y necesita el principal ya validado. Las políticas anteriores se
+        // particionan por IP y no cambian de comportamiento; el coste es validar la firma del bearer (HMAC) antes
+        // de rechazar con 429. Se mantiene antes de la autorización. Solo afecta a los endpoints que declaran
+        // [EnableRateLimiting]: no hay límite global.
+        app.UseRateLimiter();
         app.UseAuthorization();
 
         app.UseSwagger();

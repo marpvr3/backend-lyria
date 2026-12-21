@@ -76,10 +76,21 @@ public sealed class RefreshAuthenticationCommandHandler(
             refreshTokenExpiresAtUtc);
 
         // 10-11. Revocación y creación se confirman juntas o no se confirma ninguna.
-        await sessionWriter.RotateAsync(session, rotatedSession, cancellationToken);
+        SessionWriteOutcome written = await sessionWriter.RotateAsync(
+            session, rotatedSession, user.SecurityVersion, cancellationToken);
+
+        if (written != SessionWriteOutcome.Committed)
+        {
+            // Una revocación masiva, una suspensión o una rotación concurrente se confirmó primero: no se crea
+            // ningún refresh token y la respuesta es la misma que para un token inválido.
+            AuthenticationLog.RefreshFailed(logger);
+
+            return Result.Failure<AuthenticationResponse>(
+                AuthenticationErrors.InvalidRefreshToken());
+        }
 
         // 12. Access token nuevo.
-        AccessToken accessToken = accessTokenService.Issue(user.Id);
+        AccessToken accessToken = accessTokenService.Issue(user.Id, user.SecurityVersion);
 
         AuthenticationLog.RefreshSucceeded(logger, user.Id.Value);
 

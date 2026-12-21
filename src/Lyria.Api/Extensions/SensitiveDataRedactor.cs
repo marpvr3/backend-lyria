@@ -11,6 +11,8 @@ internal static class SensitiveDataRedactor
     private static readonly HashSet<string> SensitiveKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "password",
+        "currentPassword",
+        "newPassword",
         "passwordHash",
         "passwordConfirmation",
         "pass",

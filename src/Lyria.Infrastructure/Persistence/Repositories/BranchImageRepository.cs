@@ -1,5 +1,6 @@
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Domain.Establishments.Branches;
+using Lyria.Infrastructure.Persistence.Administration;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lyria.Infrastructure.Persistence.Repositories;
@@ -24,6 +25,17 @@ internal sealed class BranchImageRepository(LyriaDbContext dbContext)
             .OrderBy(i => i.SortOrder)
             .ThenBy(i => i.CreatedAtUtc)
             .ToListAsync(cancellationToken);
+    }
+
+    public Task<IAsyncDisposable?> TryLockGalleryAsync(
+        EstablishmentBranchId branchId,
+        CancellationToken cancellationToken)
+    {
+        return BranchGalleryLock.TryAcquireAsync(
+            dbContext,
+            branchId.Value,
+            BranchGalleryLock.DefaultTimeoutMilliseconds,
+            cancellationToken);
     }
 
     public void Add(BranchImage image)

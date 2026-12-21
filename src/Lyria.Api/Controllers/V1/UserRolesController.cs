@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.UserRoles;
@@ -5,8 +6,10 @@ using Lyria.Application.Features.UserRoles.Assign;
 using Lyria.Application.Features.UserRoles.Finalize;
 using Lyria.Application.Features.UserRoles.GetByUserId;
 using Lyria.Application.Features.UserRoles.SetActiveStatus;
+using Lyria.Domain.Permissions;
 using Lyria.Domain.Users.UserRoles;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -18,6 +21,7 @@ namespace Lyria.Api.Controllers.V1;
 [Route("api/v1/users/{userId:guid}/roles")]
 [Produces("application/json")]
 [Tags("Roles de Usuario")]
+[Authorize(Policy = PermissionCodes.AdminAssignRoles)]
 public sealed class UserRolesController(IMediator mediator) : ControllerBase
 {
     /// <summary>
@@ -29,7 +33,11 @@ public sealed class UserRolesController(IMediator mediator) : ControllerBase
     /// <response code="200">Lista de roles del usuario.</response>
     /// <response code="400">Identificador con formato inválido.</response>
     /// <response code="404">No se encontró el usuario.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpGet]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<IReadOnlyList<UserRoleResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -56,7 +64,11 @@ public sealed class UserRolesController(IMediator mediator) : ControllerBase
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró el usuario o el rol.</response>
     /// <response code="409">El usuario ya tiene asignado este rol con el mismo alcance.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPost]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -100,7 +112,11 @@ public sealed class UserRolesController(IMediator mediator) : ControllerBase
     /// <response code="204">Estado actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asignación de rol.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("{userRoleId:guid}/active-status")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -133,7 +149,11 @@ public sealed class UserRolesController(IMediator mediator) : ControllerBase
     /// <response code="204">Asignación finalizada correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la asignación de rol.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("{userRoleId:guid}/finalize")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
