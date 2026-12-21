@@ -24,34 +24,26 @@ public sealed class CreateBranchImageCommandHandler(
                 BranchImageErrors.BranchNotFound(command.BranchId));
         }
 
-        var id = BranchImageId.New();
-
-        var image = BranchImage.Create(
-            id,
+        // El registro por URL externa conserva su contrato: no limita la galería (no consume
+        // almacenamiento propio) ni promueve una principal que no se pidió.
+        Result<BranchImage> registered = await BranchImageRegistration.RegisterAsync(
+            imageRepository,
+            BranchImageId.New(),
             branchId,
             command.Url,
             command.FileName,
             command.AlternativeText,
             command.IsPrimary,
-            command.SortOrder);
+            command.SortOrder,
+            storageKey: null,
+            mimeType: null,
+            maxActiveImages: null,
+            promoteWhenNoPrimary: false,
+            beforeSave: null,
+            cancellationToken);
 
-        if (command.IsPrimary)
-        {
-            List<BranchImage> activeImages =
-                await imageRepository.GetActiveByBranchIdAsync(branchId, cancellationToken);
-
-            foreach (BranchImage existing in activeImages)
-            {
-                if (existing.IsPrimary)
-                {
-                    existing.UnsetPrimary();
-                }
-            }
-        }
-
-        imageRepository.Add(image);
-        await imageRepository.SaveChangesAsync(cancellationToken);
-
-        return Result.Success(image.Id);
+        return registered.IsFailure
+            ? Result.Failure<BranchImageId>(registered.Error)
+            : Result.Success(registered.Value.Id);
     }
 }

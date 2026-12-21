@@ -1,3 +1,4 @@
+using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common.Errors;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.Authentication;
@@ -280,5 +281,51 @@ public sealed class RefreshAuthenticationTests
             () => RefreshAsync(token));
 
         Assert.False(_writer.RotationCommitted);
+    }
+
+    // --- Versión de seguridad (entrega 8.2.1) ---
+
+    private static void SetSecurityVersion(User user, int version) =>
+        typeof(User).GetProperty(nameof(User.SecurityVersion))!.SetValue(user, version);
+
+    [Fact]
+    public async Task Refresh_IssuesTheNewTokenWithTheCurrentSecurityVersion_AndGuardsTheRotationWithIt()
+    {
+        User user = SeedUser();
+        SetSecurityVersion(user, 4);
+        string token = SeedSession(user.Id);
+
+        Result<AuthenticationResponse> result = await RefreshAsync(token);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([4], _accessTokens.SecurityVersions);
+        Assert.Equal(4, _writer.ExpectedSecurityVersion);
+    }
+
+    [Fact]
+    public async Task Refresh_WhenAMassRevocationOrSuspensionWinsTheRace_NoTokenIsIssued_AndTheErrorIsTheGenericOne()
+    {
+        User user = SeedUser();
+        string token = SeedSession(user.Id);
+        _writer.Outcome = SessionWriteOutcome.Superseded;
+
+        Result<AuthenticationResponse> result = await RefreshAsync(token);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Authentication.InvalidRefreshToken", result.Error.Code);
+        Assert.Empty(_accessTokens.IssuedFor);
+        Assert.False(_writer.RotationCommitted);
+    }
+
+    [Fact]
+    public async Task Refresh_AfterAMassRevocation_EveryPreviousTokenIsRejected()
+    {
+        User user = SeedUser();
+        string first = SeedSession(user.Id, revoked: true);
+        string second = SeedSession(user.Id, revoked: true);
+
+        Assert.Equal("Authentication.InvalidRefreshToken", (await RefreshAsync(first)).Error.Code);
+        Assert.Equal("Authentication.InvalidRefreshToken", (await RefreshAsync(second)).Error.Code);
+        Assert.Empty(_accessTokens.IssuedFor);
     }
 }

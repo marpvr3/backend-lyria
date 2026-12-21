@@ -55,9 +55,21 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("EsPrincipal");
 
+                    b.Property<string>("MimeType")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("TipoMime");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("int")
                         .HasColumnName("Orden");
+
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(300)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("ClaveAlmacenamiento");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2")
@@ -74,6 +86,11 @@ namespace Lyria.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BranchId")
                         .HasDatabaseName("IX_ImagenesSede_SedeId");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ImagenesSede_ClaveAlmacenamiento")
+                        .HasFilter("[ClaveAlmacenamiento] IS NOT NULL");
 
                     b.HasIndex("BranchId", "IsPrimary")
                         .HasDatabaseName("IX_ImagenesSede_SedeId_EsPrincipal");
@@ -527,6 +544,12 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("Verificado");
 
+                    b.Property<string>("LogoStorageKey")
+                        .HasMaxLength(300)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("LogoClaveAlmacenamiento");
+
                     b.Property<string>("LogoUrl")
                         .HasMaxLength(500)
                         .IsUnicode(false)
@@ -576,6 +599,123 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_Establecimientos_Slug");
 
                     b.ToTable("Establecimientos", (string)null);
+                });
+
+            modelBuilder.Entity("Lyria.Domain.Permissions.Permission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("PermisoId");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("Codigo");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaCreacion");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaActualizacion");
+
+                    b.HasKey("Id")
+                        .HasName("PK_Permisos");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Permisos_Codigo");
+
+                    b.ToTable("Permisos", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("5638b65a-12a0-42cc-84b7-5e4100104ede"),
+                            Code = "admin:manage-users",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("de1c2da7-682e-449f-8bb1-546bb9d3241f"),
+                            Code = "admin:manage-roles",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("063a4ba4-9e4d-4b3f-805a-0c6b1bfb8a02"),
+                            Code = "admin:assign-roles",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("dd7d4a13-4220-4312-acfe-212e53f5b9af"),
+                            Code = "admin:manage-catalogs",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("795d2635-22e5-4f0f-b4d3-1b5dc7c0d676"),
+                            Code = "establishments:create",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("af45dabb-b1ad-48a8-8715-b36d4112e997"),
+                            Code = "establishments:change-status",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("5938f385-2ceb-4483-8ac3-3c7f73c5df1f"),
+                            Code = "branches:change-status",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("e384c53e-5e90-4764-aa39-dff90f8ddf89"),
+                            Code = "establishments:update",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("4622c164-0c48-4902-82df-872f914694df"),
+                            Code = "branches:create",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("33f09cc1-35da-412a-934b-5484b3bded79"),
+                            Code = "branches:update",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("10b6f981-a697-44a8-954b-a73fd58ae1ea"),
+                            Code = "branches:manage-hours",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("0954eb56-68d6-4b99-a8fc-dabde280c86e"),
+                            Code = "branches:manage-services",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("ed588566-6d49-42a0-bb4d-9ee773b5c9ba"),
+                            Code = "branches:manage-images",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("dc385140-83a5-4a91-82ee-3c4bd92bd82d"),
+                            Code = "branches:manage-dietary",
+                            CreatedAtUtc = new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
                 });
 
             modelBuilder.Entity("Lyria.Domain.Restrictions.Restriction", b =>
@@ -658,6 +798,99 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                     b.ToTable("Roles", (string)null);
                 });
 
+            modelBuilder.Entity("Lyria.Domain.Roles.RolePermissions.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("RolId");
+
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("PermisoId");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaCreacion");
+
+                    b.HasKey("RoleId", "PermissionId")
+                        .HasName("PK_RolPermisos");
+
+                    b.HasIndex("PermissionId")
+                        .HasDatabaseName("IX_RolPermisos_PermisoId");
+
+                    b.ToTable("RolPermisos", (string)null);
+                });
+
+            modelBuilder.Entity("Lyria.Domain.SecurityEvents.SecurityEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("EventoSeguridadId");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("ActorUsuarioId");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("Codigo");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("CorrelacionId");
+
+                    b.Property<string>("DatabaseOperator")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .HasColumnName("OperadorBaseDatos");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("Detalle");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("TipoEvento");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaEvento");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(9)")
+                        .HasColumnName("Resultado");
+
+                    b.Property<Guid?>("ResourceId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("RecursoId");
+
+                    b.Property<string>("ResourceType")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("RecursoTipo");
+
+                    b.HasKey("Id")
+                        .HasName("PK_EventosSeguridad");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("IX_EventosSeguridad_ActorUsuarioId")
+                        .HasFilter("[ActorUsuarioId] IS NOT NULL");
+
+                    b.ToTable("EventosSeguridad", (string)null);
+                });
+
             modelBuilder.Entity("Lyria.Domain.Services.Service", b =>
                 {
                     b.Property<Guid>("Id")
@@ -709,6 +942,72 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                     b.ToTable("Servicios", (string)null);
                 });
 
+            modelBuilder.Entity("Lyria.Domain.Users.EmailChanges.EmailChangeRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CambioCorreoId");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("CodigoHash");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaCreacion");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaExpiracion");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int")
+                        .HasColumnName("IntentosFallidos");
+
+                    b.Property<string>("NewEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)")
+                        .HasColumnName("NuevoCorreo");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaRevocacion");
+
+                    b.Property<int>("SecurityVersion")
+                        .HasColumnType("int")
+                        .HasColumnName("VersionCuentaSolicitud");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaUso");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("UsuarioId");
+
+                    b.HasKey("Id")
+                        .HasName("PK_CambiosCorreo");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CambiosCorreo_UsuarioId_Vigente")
+                        .HasFilter("[FechaUso] IS NULL AND [FechaRevocacion] IS NULL");
+
+                    b.HasIndex("UserId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_CambiosCorreo_UsuarioId_FechaCreacion");
+
+                    b.ToTable("CambiosCorreo", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CambiosCorreo_IntentosFallidos", "[IntentosFallidos] >= 0");
+
+                            t.HasCheckConstraint("CK_CambiosCorreo_VersionCuentaSolicitud", "[VersionCuentaSolicitud] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Lyria.Domain.Users.EmailVerifications.UserEmailVerification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -754,6 +1053,66 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_UsuarioVerificacionesCorreo_UsuarioId");
 
                     b.ToTable("UsuarioVerificacionesCorreo", (string)null);
+                });
+
+            modelBuilder.Entity("Lyria.Domain.Users.PasswordResets.PasswordResetRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("RestablecimientoContrasenaId");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("CodigoHash");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaCreacion");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaExpiracion");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int")
+                        .HasColumnName("IntentosFallidos");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaRevocacion");
+
+                    b.Property<int>("SecurityVersion")
+                        .HasColumnType("int")
+                        .HasColumnName("VersionCuentaSolicitud");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FechaUso");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("UsuarioId");
+
+                    b.HasKey("Id")
+                        .HasName("PK_RestablecimientosContrasena");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RestablecimientosContrasena_UsuarioId_Vigente")
+                        .HasFilter("[FechaUso] IS NULL AND [FechaRevocacion] IS NULL");
+
+                    b.HasIndex("UserId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_RestablecimientosContrasena_UsuarioId_FechaCreacion");
+
+                    b.ToTable("RestablecimientosContrasena", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RestablecimientosContrasena_IntentosFallidos", "[IntentosFallidos] >= 0");
+
+                            t.HasCheckConstraint("CK_RestablecimientosContrasena_VersionCuentaSolicitud", "[VersionCuentaSolicitud] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Lyria.Domain.Users.RefreshTokens.UserRefreshToken", b =>
@@ -857,6 +1216,11 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(500)")
                         .HasColumnName("FotoUrl");
 
+                    b.Property<int>("SecurityVersion")
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("VersionSeguridad");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -875,7 +1239,10 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_Usuarios_Email");
 
-                    b.ToTable("Usuarios", (string)null);
+                    b.ToTable("Usuarios", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Usuarios_VersionSeguridad", "[VersionSeguridad] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Lyria.Domain.Users.UserRestrictions.UserRestriction", b =>
@@ -925,13 +1292,27 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("FechaFinalizacion");
 
+                    b.Property<Guid?>("EndedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("FinalizadoPorUsuarioId");
+
                     b.Property<Guid?>("EstablishmentId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("EstablecimientoId");
 
+                    b.Property<Guid?>("GrantedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("OtorgadoPorUsuarioId");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit")
                         .HasColumnName("Activo");
+
+                    b.Property<string>("Origin")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("OrigenAsignacion");
 
                     b.Property<Guid>("RoleId")
                         .HasColumnType("uniqueidentifier")
@@ -955,15 +1336,28 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_UsuarioRoles_SedeId")
                         .HasFilter("[SedeId] IS NOT NULL");
 
+                    b.HasIndex("EndedByUserId")
+                        .HasDatabaseName("IX_UsuarioRoles_FinalizadoPorUsuarioId")
+                        .HasFilter("[FinalizadoPorUsuarioId] IS NOT NULL");
+
                     b.HasIndex("EstablishmentId")
                         .HasDatabaseName("IX_UsuarioRoles_EstablecimientoId")
                         .HasFilter("[EstablecimientoId] IS NOT NULL");
+
+                    b.HasIndex("GrantedByUserId")
+                        .HasDatabaseName("IX_UsuarioRoles_OtorgadoPorUsuarioId")
+                        .HasFilter("[OtorgadoPorUsuarioId] IS NOT NULL");
 
                     b.HasIndex("RoleId")
                         .HasDatabaseName("IX_UsuarioRoles_RolId");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("IX_UsuarioRoles_UsuarioId");
+
+                    b.HasIndex("UserId", "RoleId", "ScopeType", "EstablishmentId", "BranchId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_UsuarioRoles_Vigente")
+                        .HasFilter("[Activo] = 1 AND [FechaFinalizacion] IS NULL");
 
                     b.ToTable("UsuarioRoles", (string)null);
                 });
@@ -1052,6 +1446,42 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_Establecimientos_CategoriasEstablecimiento_CategoriaId");
                 });
 
+            modelBuilder.Entity("Lyria.Domain.Roles.RolePermissions.RolePermission", b =>
+                {
+                    b.HasOne("Lyria.Domain.Permissions.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RolPermisos_Permisos_PermisoId");
+
+                    b.HasOne("Lyria.Domain.Roles.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RolPermisos_Roles_RolId");
+                });
+
+            modelBuilder.Entity("Lyria.Domain.SecurityEvents.SecurityEvent", b =>
+                {
+                    b.HasOne("Lyria.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_EventosSeguridad_Usuarios_ActorUsuarioId");
+                });
+
+            modelBuilder.Entity("Lyria.Domain.Users.EmailChanges.EmailChangeRequest", b =>
+                {
+                    b.HasOne("Lyria.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CambiosCorreo_Usuarios_UsuarioId");
+                });
+
             modelBuilder.Entity("Lyria.Domain.Users.EmailVerifications.UserEmailVerification", b =>
                 {
                     b.HasOne("Lyria.Domain.Users.User", null)
@@ -1060,6 +1490,16 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_UsuarioVerificacionesCorreo_Usuarios_UsuarioId");
+                });
+
+            modelBuilder.Entity("Lyria.Domain.Users.PasswordResets.PasswordResetRequest", b =>
+                {
+                    b.HasOne("Lyria.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RestablecimientosContrasena_Usuarios_UsuarioId");
                 });
 
             modelBuilder.Entity("Lyria.Domain.Users.RefreshTokens.UserRefreshToken", b =>
@@ -1097,11 +1537,23 @@ namespace Lyria.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_UsuarioRoles_Sedes_SedeId");
 
+                    b.HasOne("Lyria.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_UsuarioRoles_Usuarios_FinalizadoPorUsuarioId");
+
                     b.HasOne("Lyria.Domain.Establishments.Establishment", null)
                         .WithMany()
                         .HasForeignKey("EstablishmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_UsuarioRoles_Establecimientos_EstablecimientoId");
+
+                    b.HasOne("Lyria.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("GrantedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_UsuarioRoles_Usuarios_OtorgadoPorUsuarioId");
 
                     b.HasOne("Lyria.Domain.Roles.Role", null)
                         .WithMany()

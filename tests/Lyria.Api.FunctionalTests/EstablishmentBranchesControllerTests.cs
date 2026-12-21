@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.EstablishmentBranches;
@@ -27,6 +28,8 @@ public class EstablishmentBranchesControllerTests
     private readonly FakeBranchReadService _fakeBranchReadService;
     private readonly FakeEstablishmentRepository _fakeEstablishmentRepository;
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     public EstablishmentBranchesControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -73,15 +76,19 @@ public class EstablishmentBranchesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentBranchRepository>(_fakeBranchRepository);
                 services.AddSingleton<IEstablishmentBranchReadService>(_fakeBranchReadService);
                 services.AddSingleton<IEstablishmentRepository>(_fakeEstablishmentRepository);
+                services.AddSingleton<IEstablishmentReadService>(
+                    new EmptyEstablishmentReadService());
                 services.AddSingleton<IEstablishmentCategoryReadService>(
-                    new FakeCategoryReadService());
+                    new EmptyEstablishmentCategoryReadService());
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     // --- POST /api/v1/establishments/{establishmentId}/branches ---
@@ -201,51 +208,7 @@ public class EstablishmentBranchesControllerTests
 
     // --- GET /api/v1/establishments/{establishmentId}/branches ---
 
-    [Fact]
-    public async Task List_ReturnsOk()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"/api/v1/establishments/{EstablishmentId}/branches",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task List_ReturnsPagedResponse()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"/api/v1/establishments/{EstablishmentId}/branches",
-            TestContext.Current.CancellationToken);
-
-        JsonElement body = (await response.Content.ReadFromJsonAsync<JsonElement>(
-            TestContext.Current.CancellationToken));
-
-        Assert.True(body.TryGetProperty("items", out _));
-        Assert.True(body.TryGetProperty("page", out _));
-        Assert.True(body.TryGetProperty("pageSize", out _));
-        Assert.True(body.TryGetProperty("totalItems", out _));
-    }
-
     // --- GET /api/v1/branches/{branchId} ---
-
-    [Fact]
-    public async Task GetById_ExistingId_ReturnsOk()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchId1}", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetById_NonExistentId_ReturnsNotFound()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"/api/v1/branches/{NonExistentId}", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
 
     // --- PUT /api/v1/branches/{branchId} ---
 
@@ -352,6 +315,44 @@ public class EstablishmentBranchesControllerTests
 
     // --- Inline fakes ---
 
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_ListByEstablishment_ReturnsAPagedResponse()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentBranchesController>(
+            _factory, c => c.ListByEstablishment(EstablishmentId, null, null, 1, 20, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.TryGetProperty("items", out _));
+        Assert.True(outcome.Json.TryGetProperty("page", out _));
+        Assert.True(outcome.Json.TryGetProperty("pageSize", out _));
+        Assert.True(outcome.Json.TryGetProperty("totalItems", out _));
+    }
+
+    [Fact]
+    public async Task Contract_GetById_ExistingId_Answers200()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentBranchesController>(
+            _factory, c => c.GetById(BranchId1, Token));
+
+        Assert.Equal(200, outcome.Status);
+    }
+
+    [Fact]
+    public async Task Contract_GetById_NonExistent_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentBranchesController>(
+            _factory, c => c.GetById(NonExistentId, Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
+
     private sealed class FakeBranchRepository : IEstablishmentBranchRepository
     {
         private readonly List<EstablishmentBranch> _branches = [];
@@ -450,16 +451,5 @@ public class EstablishmentBranchesControllerTests
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
             => Task.CompletedTask;
-    }
-
-    private sealed class FakeCategoryReadService : IEstablishmentCategoryReadService
-    {
-        public Task<EstablishmentCategoryResponse?> GetActiveByIdAsync(
-            EstablishmentCategoryId id, CancellationToken cancellationToken)
-            => Task.FromResult<EstablishmentCategoryResponse?>(null);
-
-        public Task<IReadOnlyList<EstablishmentCategoryResponse>> ListActiveAsync(
-            CancellationToken cancellationToken)
-            => Task.FromResult<IReadOnlyList<EstablishmentCategoryResponse>>([]);
     }
 }

@@ -16,6 +16,25 @@ public sealed class UserRole : Entity<UserRoleId>
     public DateTime AssignedAtUtc { get; private set; }
     public DateTime? EndedAtUtc { get; private set; }
 
+    /// <summary>
+    /// Administrador que otorgó la asignación. <see langword="null"/> significa que no hay un
+    /// autor verificable (asignaciones históricas, registro móvil y aprovisionamiento); no se
+    /// atribuye al sistema.
+    /// </summary>
+    public UserId? GrantedByUserId { get; private set; }
+
+    /// <summary>
+    /// Usuario que finalizó la asignación. <see langword="null"/> significa que no hay un
+    /// autor verificable o que la asignación no fue finalizada.
+    /// </summary>
+    public UserId? EndedByUserId { get; private set; }
+
+    /// <summary>
+    /// Canal de creación de la asignación. <see langword="null"/> significa origen desconocido
+    /// (asignaciones históricas).
+    /// </summary>
+    public UserRoleOrigin? Origin { get; private set; }
+
     private UserRole()
     {
     }
@@ -27,7 +46,9 @@ public sealed class UserRole : Entity<UserRoleId>
         ScopeType scopeType,
         EstablishmentId? establishmentId,
         EstablishmentBranchId? branchId,
-        DateTime assignedAtUtc)
+        DateTime assignedAtUtc,
+        UserRoleOrigin? origin,
+        UserId? grantedByUserId)
         : base(id)
     {
         UserId = userId;
@@ -38,6 +59,8 @@ public sealed class UserRole : Entity<UserRoleId>
         IsActive = true;
         AssignedAtUtc = assignedAtUtc;
         EndedAtUtc = null;
+        Origin = origin;
+        GrantedByUserId = grantedByUserId;
     }
 
     public static UserRole Assign(
@@ -47,17 +70,35 @@ public sealed class UserRole : Entity<UserRoleId>
         ScopeType scopeType,
         EstablishmentId? establishmentId,
         EstablishmentBranchId? branchId,
-        DateTime assignedAtUtc)
+        DateTime assignedAtUtc,
+        UserRoleOrigin? origin = null,
+        UserId? grantedByUserId = null)
     {
         ValidateUserId(userId);
         ValidateRoleId(roleId);
         ValidateScope(scopeType, establishmentId, branchId);
+        ValidateAudit(origin, grantedByUserId);
 
-        return new UserRole(id, userId, roleId, scopeType, establishmentId, branchId, assignedAtUtc);
+        return new UserRole(
+            id,
+            userId,
+            roleId,
+            scopeType,
+            establishmentId,
+            branchId,
+            assignedAtUtc,
+            origin,
+            grantedByUserId);
     }
 
     public void Activate()
     {
+        if (EndedAtUtc is not null)
+        {
+            throw new UserRoleException(
+                "La asignación de rol ya ha sido finalizada y no puede reactivarse.");
+        }
+
         if (IsActive)
         {
             throw new UserRoleException("La asignación de rol ya se encuentra activa.");
@@ -76,15 +117,47 @@ public sealed class UserRole : Entity<UserRoleId>
         IsActive = false;
     }
 
-    public void Finalize(DateTime endedAtUtc)
+    public void Finalize(DateTime endedAtUtc, UserId? endedByUserId = null)
     {
         if (EndedAtUtc is not null)
         {
             throw new UserRoleException("La asignación de rol ya ha sido finalizada.");
         }
 
+        if (endedByUserId is { } endedBy && endedBy.Value == Guid.Empty)
+        {
+            throw new UserRoleException("El usuario que finaliza la asignación no es válido.");
+        }
+
         IsActive = false;
         EndedAtUtc = endedAtUtc;
+        EndedByUserId = endedByUserId;
+    }
+
+    private static void ValidateAudit(UserRoleOrigin? origin, UserId? grantedByUserId)
+    {
+        if (origin is { } value && !Enum.IsDefined(value))
+        {
+            throw new UserRoleException($"El origen '{value}' no es válido.");
+        }
+
+        if (grantedByUserId is not { } grantedBy)
+        {
+            return;
+        }
+
+        if (grantedBy.Value == Guid.Empty)
+        {
+            throw new UserRoleException("El usuario que otorga la asignación no es válido.");
+        }
+
+        // Solo una asignación administrativa tiene un autor verificable; el registro móvil y el
+        // aprovisionamiento no tienen actor, y un origen desconocido no puede atribuirse.
+        if (origin != UserRoleOrigin.Administrative)
+        {
+            throw new UserRoleException(
+                "Solo una asignación administrativa puede registrar quién la otorgó.");
+        }
     }
 
     private static void ValidateUserId(UserId userId)

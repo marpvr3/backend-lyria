@@ -34,6 +34,10 @@ public sealed class AuthenticationSessionWriterTests : IDisposable
             UserId.New(), "Andres", "Perez", $"{Guid.NewGuid():N}@email.com",
             PasswordHash, "3001234567", new DateOnly(1978, 12, 25), null);
 
+        // Una cuenta activa: el escritor solo confirma sesiones de cuentas activas con la version de seguridad leida.
+        user.MarkEmailAsVerified();
+        user.ChangeStatus(UserStatus.Active);
+
         await using var context = _fixture.CreateContext();
         context.Set<User>().Add(user);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -166,7 +170,7 @@ public sealed class AuthenticationSessionWriterTests : IDisposable
             var writer = new AuthenticationSessionWriter(context);
 
             await writer.RotateAsync(
-                previous, NewSession(userId, newHash), TestContext.Current.CancellationToken);
+                previous, NewSession(userId, newHash), 0, TestContext.Current.CancellationToken);
         }
 
         await using var verification = _fixture.CreateContext();
@@ -214,6 +218,7 @@ public sealed class AuthenticationSessionWriterTests : IDisposable
                 writer.RotateAsync(
                     previous,
                     NewSession(userId, collidingHash),
+                    0,
                     TestContext.Current.CancellationToken));
         }
 

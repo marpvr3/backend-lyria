@@ -13,6 +13,21 @@ namespace Lyria.Application.Abstractions.Persistence;
 /// vive completamente en Infrastructure, siguiendo el mismo patrón que
 /// <see cref="IMobileRegistrationWriter"/>.
 /// </remarks>
+/// <summary>
+/// Resultado de confirmar un inicio de sesión o una rotación.
+/// </summary>
+public enum SessionWriteOutcome
+{
+    /// <summary>La sesión se confirmó.</summary>
+    Committed = 0,
+
+    /// <summary>
+    /// Entre la lectura y la confirmación la cuenta dejó de estar activa, su versión de seguridad avanzó o el refresh
+    /// token presentado ya no estaba vigente (revocación masiva o rotación concurrente): no se confirmó nada.
+    /// </summary>
+    Superseded = 1
+}
+
 public interface IAuthenticationSessionWriter
 {
     /// <summary>
@@ -22,8 +37,12 @@ public interface IAuthenticationSessionWriter
     /// <remarks>
     /// Si la creación de la sesión falla, la actualización del usuario tampoco queda
     /// confirmada.
+    ///
+    /// Dentro de la misma transacción se comprueba que la cuenta siga activa con la versión de seguridad que leyó el
+    /// manejador (<c>user.SecurityVersion</c>): si una suspensión o invalidación concurrente se confirmó antes, no se
+    /// crea la sesión y el resultado es <see cref="SessionWriteOutcome.Superseded"/>.
     /// </remarks>
-    Task CompleteLoginAsync(
+    Task<SessionWriteOutcome> CompleteLoginAsync(
         User user,
         UserRefreshToken session,
         CancellationToken cancellationToken);
@@ -35,10 +54,16 @@ public interface IAuthenticationSessionWriter
     /// <remarks>
     /// Si la creación de la sesión nueva falla, la revocación de la anterior se
     /// revierte y el token previo conserva su estado original.
+    ///
+    /// La revocación del token presentado es condicional (solo si seguía vigente) y, tras insertar el nuevo, se
+    /// comprueba que la cuenta siga activa con <paramref name="expectedSecurityVersion"/>: una revocación masiva o
+    /// una suspensión concurrente nunca dejan un refresh token vigente. En esos casos no se confirma nada y el
+    /// resultado es <see cref="SessionWriteOutcome.Superseded"/>.
     /// </remarks>
-    Task RotateAsync(
+    Task<SessionWriteOutcome> RotateAsync(
         UserRefreshToken revokedSession,
         UserRefreshToken createdSession,
+        int expectedSecurityVersion,
         CancellationToken cancellationToken);
 
     /// <summary>

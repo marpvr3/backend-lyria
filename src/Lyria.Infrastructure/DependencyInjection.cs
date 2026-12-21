@@ -2,12 +2,15 @@ using Lyria.Application.Abstractions.Notifications;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Abstractions.Services;
+using Lyria.Application.Abstractions.Storage;
 using Lyria.Infrastructure.Notifications;
 using Lyria.Infrastructure.Persistence;
+using Lyria.Infrastructure.Persistence.Administration;
 using Lyria.Infrastructure.Persistence.ReadServices;
 using Lyria.Infrastructure.Persistence.Repositories;
 using Lyria.Infrastructure.Security;
 using Lyria.Infrastructure.Services;
+using Lyria.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,13 +82,41 @@ public static class DependencyInjection
         services.AddScoped<IUserRestrictionRepository, UserRestrictionRepository>();
         services.AddScoped<IUserRestrictionReadService, UserRestrictionReadService>();
 
+        services.AddScoped<IAuthorizationReadService, AuthorizationReadService>();
+
         services.AddScoped<IMobileRegistrationWriter, MobileRegistrationWriter>();
+
+        // Coordinación de las operaciones administrativas: bloqueo de aplicación común, escritor
+        // transaccional y escritor de eventos de seguridad. Ninguna está conectada a un endpoint.
+        services.AddSingleton(AdministrativeCoordinationOptions.FromValue(
+            configuration[AdministrativeCoordinationOptions.TimeoutKey]));
+        services.AddSingleton<IAdministrativeLock, SqlServerAdministrativeLock>();
+        services.AddScoped<ISecurityEventRecorder, SecurityEventRecorder>();
+
+        // Eventos de operaciones exitosas que se guardan en la misma transacción del caso de uso (cargas de imagen).
+        services.AddScoped<ISecurityEventStager, SecurityEventStager>();
+        services.AddScoped<UserSessionInvalidator>();
+        services.AddScoped<AdministrativeOperationRunner>();
+        services.AddScoped<IAdministrativeWriter, AdministrativeWriter>();
 
         services.AddScoped<IUserRefreshTokenRepository, UserRefreshTokenRepository>();
         services.AddScoped<IAuthenticationSessionWriter, AuthenticationSessionWriter>();
+        services.AddScoped<IPasswordChangeWriter, PasswordChangeWriter>();
 
         services.AddScoped<IUserEmailVerificationRepository, UserEmailVerificationRepository>();
         services.AddScoped<IEmailVerificationWriter, EmailVerificationWriter>();
+
+        services.AddScoped<IEmailChangeRequestRepository, EmailChangeRequestRepository>();
+        services.AddScoped<IEmailChangeWriter, EmailChangeWriter>();
+
+        services.AddScoped<IPasswordResetRequestRepository, PasswordResetRequestRepository>();
+        services.AddScoped<IPasswordResetWriter, PasswordResetWriter>();
+
+        // Carga de imágenes: almacenamiento local, analizador de contenido y límites vigentes.
+        // ImageStorageOptions se enlaza en el composition root de Api, junto al resto de las opciones.
+        services.AddScoped<IImageStorage, LocalImageStorage>();
+        services.AddSingleton<IImageInspector, ImageInspector>();
+        services.AddSingleton<IImageUploadPolicy, ImageUploadPolicy>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
 
@@ -105,6 +136,8 @@ public static class DependencyInjection
         services.AddSingleton<IBranchTimeZoneDefaults, BranchTimeZoneDefaults>();
         services.AddSingleton<IMobileRegistrationDefaults, MobileRegistrationDefaults>();
         services.AddSingleton<IEmailVerificationDefaults, EmailVerificationDefaults>();
+        services.AddSingleton<IEmailChangeDefaults, EmailChangeDefaults>();
+        services.AddSingleton<IPasswordResetDefaults, PasswordResetDefaults>();
 
         return services;
     }

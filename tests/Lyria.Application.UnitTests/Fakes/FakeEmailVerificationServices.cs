@@ -99,11 +99,131 @@ internal sealed class FakeEmailSender : IEmailSender
         return Task.CompletedTask;
     }
 
+    /// <summary>Códigos de cambio de correo enviados (nunca se mezclan con los de verificación).</summary>
+    public List<SentEmail> ChangeCodes { get; } = [];
+
+    public List<SentNotice> Notices { get; } = [];
+
+    /// <summary>Cuando se establece, el aviso al correo anterior falla.</summary>
+    public Exception? NoticeFailureToThrow { get; set; }
+
+    public Task SendEmailChangeCodeAsync(
+        string newEmail,
+        string recipientName,
+        string code,
+        DateTime expiresAtUtc,
+        CancellationToken cancellationToken)
+    {
+        OnSend?.Invoke();
+        Order.Add("code");
+
+        if (FailureToThrow is not null)
+        {
+            return Task.FromException(FailureToThrow);
+        }
+
+        ChangeCodes.Add(new SentEmail(newEmail, recipientName, code, expiresAtUtc));
+
+        return Task.CompletedTask;
+    }
+
+    public Task SendEmailChangedNoticeAsync(
+        string previousEmail,
+        string recipientName,
+        string maskedNewEmail,
+        CancellationToken cancellationToken)
+    {
+        OnSend?.Invoke();
+
+        if (NoticeFailureToThrow is not null)
+        {
+            return Task.FromException(NoticeFailureToThrow);
+        }
+
+        Notices.Add(new SentNotice(previousEmail, recipientName, maskedNewEmail));
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Códigos de restablecimiento de contraseña enviados (nunca se mezclan con los demás).</summary>
+    public List<SentEmail> ResetCodes { get; } = [];
+
+    public List<SentNotice> ResetNotices { get; } = [];
+
+    /// <summary>Cuando se establece, el aviso posterior al restablecimiento falla (o se cancela).</summary>
+    public Exception? ResetNoticeFailureToThrow { get; set; }
+
+    public Task SendPasswordResetCodeAsync(
+        string recipientEmail,
+        string recipientName,
+        string code,
+        DateTime expiresAtUtc,
+        CancellationToken cancellationToken)
+    {
+        OnSend?.Invoke();
+
+        if (FailureToThrow is not null)
+        {
+            return Task.FromException(FailureToThrow);
+        }
+
+        ResetCodes.Add(new SentEmail(recipientEmail, recipientName, code, expiresAtUtc));
+
+        return Task.CompletedTask;
+    }
+
+    public Task SendPasswordResetNoticeAsync(
+        string recipientEmail,
+        string recipientName,
+        CancellationToken cancellationToken)
+    {
+        OnSend?.Invoke();
+
+        if (ResetNoticeFailureToThrow is not null)
+        {
+            return Task.FromException(ResetNoticeFailureToThrow);
+        }
+
+        ResetNotices.Add(new SentNotice(recipientEmail, recipientName, string.Empty));
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Avisos preventivos al correo actual al solicitar un cambio (sin código).</summary>
+    public List<SentNotice> RequestNotices { get; } = [];
+
+    /// <summary>Cuando se establece, el aviso preventivo falla (o se cancela).</summary>
+    public Exception? RequestNoticeFailureToThrow { get; set; }
+
+    /// <summary>Orden de los avisos preventivos, para verificar la secuencia.</summary>
+    public List<string> Order { get; } = [];
+
+    public Task SendEmailChangeRequestedNoticeAsync(
+        string currentEmail,
+        string recipientName,
+        string maskedNewEmail,
+        DateTime expiresAtUtc,
+        CancellationToken cancellationToken)
+    {
+        OnSend?.Invoke();
+        Order.Add("requested-notice");
+
+        if (RequestNoticeFailureToThrow is not null)
+        {
+            return Task.FromException(RequestNoticeFailureToThrow);
+        }
+
+        RequestNotices.Add(new SentNotice(currentEmail, recipientName, maskedNewEmail));
+
+        return Task.CompletedTask;
+    }
     internal sealed record SentEmail(
         string RecipientEmail,
         string RecipientName,
         string VerificationCode,
         DateTime ExpiresAtUtc);
+
+    internal sealed record SentNotice(string RecipientEmail, string RecipientName, string MaskedNewEmail);
 }
 
 /// <summary>

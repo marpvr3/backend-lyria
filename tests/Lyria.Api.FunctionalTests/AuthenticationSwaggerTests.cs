@@ -86,6 +86,10 @@ public class AuthenticationSwaggerTests
 
         Assert.True(operation.TryGetProperty("security", out JsonElement security));
         Assert.NotEmpty(security.EnumerateArray());
+
+        // Un requisito vacío ([ {} ]) también «existe» y no está vacío, pero equivale a «sin credenciales»: debe
+        // nombrar el esquema Bearer.
+        Assert.True(security[0].TryGetProperty("Bearer", out _));
     }
 
     /// <summary>

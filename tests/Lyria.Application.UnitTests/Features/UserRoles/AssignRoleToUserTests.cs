@@ -22,12 +22,12 @@ public sealed class AssignRoleToUserTests
     public AssignRoleToUserTests()
     {
         _handler = new AssignRoleToUserCommandHandler(
-            _userRoleRepository,
             _userRepository,
             _roleRepository,
             _establishmentReadService,
             _branchReadService,
-            _timeProvider);
+            new FakeAdministrativeWriter(_userRepository, _roleRepository, _userRoleRepository, _timeProvider),
+            new FakeCurrentUser { UserId = Domain.Users.UserId.New() });
     }
 
     [Fact]

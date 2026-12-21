@@ -59,6 +59,19 @@ Este documento registra los requisitos no funcionales que guían el diseño y la
 - Un usuario no puede asignarse permisos a sí mismo.
 - La asignación de permisos solo puede realizarse por actores con permiso explícito para ello.
 
+### Actualización de autorización (2026-12-14) — Fase 8
+
+Enmienda según [ADR-024](../adr/ADR-024-authorization-engine.md). **Diseño aprobado; implementación pendiente.**
+
+- **Permiso explícito para acciones privilegiadas.** La regla "cada operación protegida requiere un permiso explícito" aplica a las **acciones privilegiadas** (administración y gestión de establecimientos y sedes). Las operaciones sobre **recursos propios** se autorizan por **identidad autenticada, cuenta activa y propiedad**, bajo los códigos base `profiles:*`, que no se asignan ni se revocan por rol. Los catálogos públicos (lectura) no requieren autenticación.
+- **Alcance en la asignación.** El alcance (Global, Establishment, Branch) se define en la **asignación de rol** (`UserRole`), no en el permiso. Los permisos administrativos exigen una concesión **Global**.
+- **Evaluación en el backend.** Los permisos se evalúan en cada petición; el JWT no incorpora roles ni permisos, y no se usan nombres de rol para autorizar.
+- **Respuestas:** 401 (identidad no autenticada o inválida), 403 (autenticado sin permiso, propiedad o alcance) y 500 (fallo de infraestructura que impide evaluar). Ante un fallo del evaluador no se ejecuta la operación. Se usa `ProblemDetails` sin revelar detalles internos.
+- **Cuentas no activas.** Una cuenta suspendida o eliminada no conserva acceso a recursos propios por tener un access token vigente (cambio pendiente de implementación).
+- **Auditoría.** Las acciones administrativas críticas y las denegaciones de actores autenticados se registran en `EventosSeguridad` (append-only, sin secretos). Pendiente de implementación.
+- **Último administrador.** Se exige al menos un administrador efectivo global (mínimo técnico); se recomienda operativamente contar con al menos dos.
+- **Estado actual (no cumple):** la mayoría de los endpoints administrativos son accesibles de forma anónima, lo que incumple la regla de no dejar endpoints sensibles anónimos. Está pendiente de contención y de protección.
+
 ### Prevención de acceso entre establecimientos
 
 - Un usuario con permisos sobre un establecimiento no debe poder leer ni modificar datos de otro establecimiento.

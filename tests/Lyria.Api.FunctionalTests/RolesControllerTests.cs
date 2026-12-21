@@ -4,6 +4,7 @@ using System.Text.Json;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.Roles;
+using Lyria.Application.UnitTests.Fakes;
 using Lyria.Domain.Roles;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -26,6 +27,7 @@ public class RolesControllerTests
     private readonly FakeRoleRepository _fakeRepository;
     private readonly FakeRoleReadService _fakeReadService;
     private readonly HttpClient _client;
+    private readonly TestAccess _access = new(Lyria.Domain.Users.UserId.New(), administrator: true);
 
     public RolesControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -82,10 +84,13 @@ public class RolesControllerTests
             {
                 services.AddSingleton<IRoleRepository>(_fakeRepository);
                 services.AddSingleton<IRoleReadService>(_fakeReadService);
+                _access.Install(services);
+                services.AddSingleton<IAdministrativeWriter>(
+                    new FakeAdministrativeWriter(null!, _fakeRepository, null!, TimeProvider.System));
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _client = _access.CreateClient(configuredFactory);
     }
 
     // --- POST /api/v1/roles ---

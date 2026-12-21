@@ -1,3 +1,4 @@
+using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Common.Errors;
 using Lyria.Application.Common.Results;
@@ -369,5 +370,59 @@ public sealed class LoginTests
         Result<AuthenticationResponse> result = await LoginAsync("  ANDRES@EMAIL.COM  ");
 
         Assert.True(result.IsSuccess);
+    }
+
+    // --- Versión de seguridad (entrega 8.2.1) ---
+
+    private static void SetSecurityVersion(User user, int version) =>
+        typeof(User).GetProperty(nameof(User.SecurityVersion))!.SetValue(user, version);
+
+    [Fact]
+    public async Task Login_IssuesTheTokenWithTheCurrentSecurityVersionOfTheAccount()
+    {
+        User user = SeedUser();
+        SetSecurityVersion(user, 3);
+
+        Result<AuthenticationResponse> result = await LoginAsync();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([3], _accessTokens.SecurityVersions);
+        Assert.Equal(3, _writer.ExpectedSecurityVersion);
+    }
+
+    [Fact]
+    public async Task Login_ANewAccount_IssuesVersionZero()
+    {
+        SeedUser();
+
+        await LoginAsync();
+
+        Assert.Equal([0], _accessTokens.SecurityVersions);
+    }
+
+    [Fact]
+    public async Task Login_WhenTheAccountWasSuspendedOrInvalidatedBeforeCommitting_NoSessionNorTokenIsIssued()
+    {
+        SeedUser();
+        _writer.Outcome = SessionWriteOutcome.Superseded;
+
+        Result<AuthenticationResponse> result = await LoginAsync();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Authentication.InvalidCredentials", result.Error.Code);
+        Assert.Empty(_accessTokens.IssuedFor);
+        Assert.False(_writer.LoginCommitted);
+    }
+
+    [Fact]
+    public async Task Login_AfterAnInvalidation_TheNewTokenCarriesTheNewVersion_NotTheOldOne()
+    {
+        User user = SeedUser();
+        SetSecurityVersion(user, 1);
+
+        await LoginAsync();
+
+        Assert.Equal([1], _accessTokens.SecurityVersions);
+        Assert.DoesNotContain(0, _accessTokens.SecurityVersions);
     }
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Common;
 using Lyria.Application.Features.EstablishmentCategories;
@@ -28,6 +29,8 @@ public class EstablishmentsControllerTests
     private readonly FakeReadService _fakeReadService;
     private readonly FakeCategoryReadService _fakeCategoryReadService;
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     public EstablishmentsControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -58,117 +61,20 @@ public class EstablishmentsControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentRepository>(_fakeRepository);
                 services.AddSingleton<IEstablishmentReadService>(_fakeReadService);
                 services.AddSingleton<IEstablishmentCategoryReadService>(_fakeCategoryReadService);
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     // --- GET /api/v1/establishments ---
 
-    [Fact]
-    public async Task List_ReturnsOk()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            BasePath, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task List_ReturnsPagedResponse()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            BasePath, TestContext.Current.CancellationToken);
-
-        JsonElement body = (await response.Content.ReadFromJsonAsync<JsonElement>(
-            TestContext.Current.CancellationToken));
-
-        Assert.True(body.TryGetProperty("items", out _));
-        Assert.True(body.TryGetProperty("page", out _));
-        Assert.True(body.TryGetProperty("pageSize", out _));
-        Assert.True(body.TryGetProperty("totalItems", out _));
-    }
-
     // --- GET /api/v1/establishments/{id} ---
-
-    [Fact]
-    public async Task GetById_ExistingId_ReturnsOk()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/{EstablishmentId1}", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetById_ExistingId_SerializesAllFields()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/{EstablishmentId1}", TestContext.Current.CancellationToken);
-
-        JsonElement body = (await response.Content.ReadFromJsonAsync<JsonElement>(
-            TestContext.Current.CancellationToken));
-
-        Assert.Equal(EstablishmentId1.ToString(), body.GetProperty("id").GetString());
-        Assert.Equal("Let It V", body.GetProperty("name").GetString());
-        Assert.Equal("let-it-v", body.GetProperty("slug").GetString());
-        Assert.Equal("Vegano", body.GetProperty("description").GetString());
-        Assert.Equal("https://letitv.com", body.GetProperty("website").GetString());
-        Assert.Equal("@letitv", body.GetProperty("instagram").GetString());
-        Assert.False(body.GetProperty("isVerified").GetBoolean());
-        Assert.True(body.GetProperty("isActive").GetBoolean());
-    }
-
-    [Fact]
-    public async Task GetById_NonExistentId_ReturnsNotFound()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/{NonExistentId}", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetById_NonExistentId_ReturnsProblemDetailsWithErrorCode()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/{NonExistentId}", TestContext.Current.CancellationToken);
-
-        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(
-            TestContext.Current.CancellationToken);
-
-        Assert.NotNull(problem);
-        Assert.Equal(404, problem.Status);
-        Assert.True(problem.Extensions.ContainsKey("code"));
-        Assert.Equal("Establishments.NotFound", problem.Extensions["code"]!.ToString());
-    }
-
-    [Fact]
-    public async Task GetById_InvalidGuid_ReturnsBadRequest()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/not-a-guid", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetById_InvalidGuid_ReturnsValidationProblemDetails()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/not-a-guid", TestContext.Current.CancellationToken);
-
-        ValidationProblemDetails? problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(
-            TestContext.Current.CancellationToken);
-
-        Assert.NotNull(problem);
-        Assert.Equal(400, problem.Status);
-        Assert.True(problem.Errors.ContainsKey("id"));
-    }
 
     // --- POST /api/v1/establishments ---
 
@@ -214,19 +120,6 @@ public class EstablishmentsControllerTests
     // --- Audit fields in responses ---
 
     [Fact]
-    public async Task GetById_ExistingId_ContainsAuditFields()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/{EstablishmentId1}", TestContext.Current.CancellationToken);
-
-        JsonElement body = (await response.Content.ReadFromJsonAsync<JsonElement>(
-            TestContext.Current.CancellationToken));
-
-        Assert.True(body.TryGetProperty("createdAtUtc", out _));
-        Assert.True(body.TryGetProperty("updatedAtUtc", out _));
-    }
-
-    [Fact]
     public async Task Create_RequestDoesNotAcceptAuditFields()
     {
         var request = new
@@ -249,21 +142,6 @@ public class EstablishmentsControllerTests
     }
 
     // --- New fields in responses ---
-
-    [Fact]
-    public async Task GetById_ExistingId_ContainsNewFields()
-    {
-        HttpResponseMessage response = await _client.GetAsync(
-            $"{BasePath}/{EstablishmentId1}", TestContext.Current.CancellationToken);
-
-        JsonElement body = (await response.Content.ReadFromJsonAsync<JsonElement>(
-            TestContext.Current.CancellationToken));
-
-        Assert.True(body.TryGetProperty("logoUrl", out _));
-        Assert.True(body.TryGetProperty("contactEmail", out _));
-        Assert.True(body.TryGetProperty("contactPhone", out _));
-        Assert.True(body.TryGetProperty("verifiedAtUtc", out _));
-    }
 
     [Fact]
     public async Task Create_RequestDoesNotAcceptVerifiedAtUtc()
@@ -301,6 +179,79 @@ public class EstablishmentsControllerTests
     }
 
     // --- Inline fakes ---
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP estas rutas responden 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_List_ReturnsAPagedResponse()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentsController>(
+            _factory, c => c.List(null, null, null, null, 1, 20, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.True(outcome.Json.TryGetProperty("items", out _));
+        Assert.True(outcome.Json.TryGetProperty("page", out _));
+        Assert.True(outcome.Json.TryGetProperty("pageSize", out _));
+        Assert.True(outcome.Json.TryGetProperty("totalItems", out _));
+    }
+
+    [Fact]
+    public async Task Contract_GetById_ExistingId_SerializesAllFields()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentsController>(
+            _factory, c => c.GetById(EstablishmentId1, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal(EstablishmentId1.ToString(), outcome.Json.GetProperty("id").GetString());
+        Assert.Equal("Let It V", outcome.Json.GetProperty("name").GetString());
+        Assert.Equal("let-it-v", outcome.Json.GetProperty("slug").GetString());
+        Assert.Equal("Vegano", outcome.Json.GetProperty("description").GetString());
+        Assert.Equal("https://letitv.com", outcome.Json.GetProperty("website").GetString());
+        Assert.Equal("@letitv", outcome.Json.GetProperty("instagram").GetString());
+        Assert.False(outcome.Json.GetProperty("isVerified").GetBoolean());
+        Assert.True(outcome.Json.GetProperty("isActive").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Contract_GetById_ContainsTheAuditAndTheNewFields()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentsController>(
+            _factory, c => c.GetById(EstablishmentId1, Token));
+
+        foreach (string field in new[]
+                 {
+                     "createdAtUtc", "updatedAtUtc", "logoUrl", "contactEmail", "contactPhone", "verifiedAtUtc"
+                 })
+        {
+            Assert.True(outcome.Json.TryGetProperty(field, out _), field);
+        }
+    }
+
+    [Fact]
+    public async Task Contract_GetById_NonExistent_Answers404WithTheErrorCode()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentsController>(
+            _factory, c => c.GetById(NonExistentId, Token));
+
+        Assert.Equal(404, outcome.Status);
+        Assert.Equal(404, outcome.Json.GetProperty("status").GetInt32());
+        Assert.Equal("Establishments.NotFound", outcome.Code);
+    }
+
+    [Fact]
+    public async Task Contract_GetById_AnEmptyId_IsRejectedByTheValidation_With400()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<EstablishmentsController>(
+            _factory, c => c.GetById(Guid.Empty, Token));
+
+        Assert.Equal(400, outcome.Status);
+        Assert.Equal(400, outcome.Json.GetProperty("status").GetInt32());
+    }
+
 
     private sealed class FakeRepository : IEstablishmentRepository
     {

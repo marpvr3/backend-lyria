@@ -162,6 +162,33 @@ Este documento clasifica las reglas de negocio del sistema según su naturaleza 
 
 ---
 
+## 10. Autorización — reglas de la Fase 8
+
+Reglas aprobadas el 2026-12-14 ([ADR-024](../adr/ADR-024-authorization-engine.md)). **Diseño aprobado; aún no se cumplen en el código.**
+
+| # | Regla | Clasificación | Módulo |
+|---|---|---|---|
+| 71 | La autorización se decide en el backend a partir de permisos; no se usan nombres de rol ni se incorporan roles o permisos en el JWT. | Política de autorización | `Authorization` |
+| 72 | Los permisos administrativos exigen una concesión de alcance **Global**; un código presente en una asignación de Establishment o Branch no los otorga. | Política de autorización | `Authorization` |
+| 73 | Una asignación solo es válida si está activa, no finalizada, su rol está activo y el usuario está activo. Una asignación finalizada no puede reactivarse. | Invariante de dominio | `Authorization` |
+| 74 | Un usuario no puede asignarse, activar ni ampliar sus propios roles o permisos. | Política de autorización | `Authorization` |
+| 75 | Un actor solo puede otorgar permisos que posee con cobertura del alcance de destino; se validan todos los permisos efectivos del rol. | Política de autorización | `Authorization` |
+| 76 | Modificar un rol no puede ampliar, directa o indirectamente, los privilegios de quien lo modifica. | Política de autorización | `Authorization` |
+| 77 | El rol predeterminado del registro móvil no puede contener permisos privilegiados; se verifica al registrar, al asignar y al modificar roles, permisos o asignaciones. | Política de autorización | `Authorization` |
+| 78 | Debe existir siempre al menos un administrador efectivo global; las operaciones que lo eliminarían se rechazan dentro de una transacción serializada. Se recomienda operativamente disponer de al menos dos. | Invariante de aplicación | `Authorization` |
+| 79 | Ante un fallo del evaluador de autorización no se ejecuta la operación. | Regla de aplicación | `Authorization` |
+| 80 | Las operaciones sobre recursos propios exigen identidad autenticada, cuenta activa y propiedad. | Política de autorización | `Authorization` |
+| 81 | Un administrador no establece la contraseña de otro usuario como operación ordinaria. | Política de autorización | `UserAccount` |
+| 82 | Las restricciones alimentarias de un usuario solo son accesibles por el propio usuario. | Política de autorización | `UserAccount` |
+| 83 | Los eventos de seguridad (éxitos, denegaciones y fallos) se registran en un log append-only sin contraseñas, tokens, códigos ni secretos. | Regla de persistencia | `Authorization` |
+| 84 | Una solicitud de cambio de correo está ligada al usuario, a la propia solicitud, al nuevo correo y a la versión de seguridad que la autorizó; solo puede haber una vigente por cuenta; su código es de un solo uso, con intentos limitados, y confirmar el cambio invalida todas las sesiones. Los límites de solicitudes por cuenta se evalúan dentro de la transacción. Al solicitarlo se avisa (sin código) al correo anterior. | Invariante de aplicación | `UserAccount` |
+| 85 | Una persona que olvidó su contraseña puede restablecerla con un código enviado al correo verificado de una cuenta **activa**; la solicitud no modifica la cuenta, la respuesta pública es idéntica exista o no la cuenta, y el código está ligado a la finalidad, al usuario, a la solicitud, al correo y a la versión de seguridad. | Invariante de aplicación | `UserAccount` |
+| 86 | Una solicitud de restablecimiento es de un solo uso, vigente 15 minutos, con 5 intentos fallidos como máximo, una sola vigente por cuenta y límites persistidos por cuenta (60 s entre solicitudes y 5 por 24 h); restablecer la contraseña cambia el hash y sube la versión de seguridad, revoca todos los refresh tokens y deja inservibles las solicitudes pendientes de cambio de correo, en una sola transacción, sin emitir tokens. | Invariante de aplicación | `UserAccount` |
+
+La regla 50 se concreta con las columnas de otorgante y la tabla `EventosSeguridad`. La regla 67 se cumple en los endpoints propios desde la entrega 8.1. La regla 70 se cumple desde la entrega 8.2.3: `User.ChangeEmail` reinicia `IsEmailVerified` cuando el correo cambia (la operación administrativa sigue contenida) y el cambio propio solo se aplica con la operación de dominio `ConfirmEmailChange`, tras demostrar con un código el control del nuevo correo ([account-security-design.md §12](../architecture/account-security-design.md)).
+
+---
+
 ## Notas
 
 - Las reglas marcadas como **Invariante de dominio** deben hacerse cumplir en las entidades o value objects del proyecto `Lyria.Domain`, sin depender de servicios externos.

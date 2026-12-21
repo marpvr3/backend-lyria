@@ -1,4 +1,7 @@
 using Lyria.Application.Abstractions.Messaging;
+using Lyria.Application.Abstractions.Security;
+using Lyria.Application.Common.Authorization;
+using Lyria.Domain.Permissions;
 
 namespace Lyria.Application.Features.EstablishmentBranches.Update;
 
@@ -17,4 +20,9 @@ public sealed record UpdateEstablishmentBranchCommand(
     decimal? Longitude,
     string? Phone,
     string? WhatsApp,
-    string? Email) : ICommand;
+    string? Email) : ICommand,
+    IAuthorizedRequest
+{
+    public IReadOnlyList<AccessRequirement> AccessRequirements =>
+        AdministrativeAccess.ForBranch(PermissionCodes.BranchesUpdate, Id);
+}

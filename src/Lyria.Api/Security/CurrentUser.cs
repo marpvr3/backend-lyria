@@ -5,15 +5,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Lyria.Api.Security;
 
-/// <summary>
-/// Resuelve la identidad autenticada a partir del claim <c>sub</c> del access token.
-/// </summary>
-/// <remarks>
-/// La identidad procede exclusivamente de <see cref="HttpContext.User"/>, que solo se
-/// puebla tras validar firma, emisor, audiencia y expiración del token. No se consulta
-/// el cuerpo de la solicitud, la query string ni cabeceras personalizadas.
-/// </remarks>
-internal sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : ICurrentUser
+internal sealed class CurrentUser(IHttpContextAccessor httpContextAccessor, TimeProvider timeProvider) : ICurrentUser
 {
     public UserId? UserId
     {
@@ -39,6 +31,28 @@ internal sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : IC
             }
 
             return new UserId(userId);
+        }
+    }
+
+    /// <summary>
+    /// Interpreta el claim <c>sv</c> del token de la solicitud con la política de la aplicación: exactamente uno y
+    /// entero no negativo; ausente solo dentro de la ventana de compatibilidad con tokens anteriores. Sin identidad
+    /// autenticada no hay versión que acreditar.
+    /// </summary>
+    public SecurityVersionClaim SecurityVersion
+    {
+        get
+        {
+            ClaimsPrincipal? principal = httpContextAccessor.HttpContext?.User;
+
+            if (principal?.Identity is not { IsAuthenticated: true })
+            {
+                return SecurityVersionClaim.Rejected;
+            }
+
+            string[] values = [.. principal.FindAll(SecurityVersionPolicy.ClaimName).Select(claim => claim.Value)];
+
+            return SecurityVersionPolicy.Interpret(values, timeProvider.GetUtcNow().UtcDateTime);
         }
     }
 }

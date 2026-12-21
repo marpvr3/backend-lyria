@@ -1,44 +1,41 @@
 using Lyria.Application.Abstractions.Messaging;
 using Lyria.Application.Abstractions.Persistence;
+using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Common.Results;
+using Lyria.Application.Features.Authentication;
 using Lyria.Domain.Users;
 
 namespace Lyria.Application.Features.Users.ChangeStatus;
 
+/// <summary>
+/// Cambia el estado de un usuario. La escritura la realiza el escritor administrativo, que aplica
+/// el bloqueo, la protección del último administrador y el evento de seguridad; este manejador
+/// no tiene otro camino de escritura.
+/// </summary>
 public sealed class ChangeUserStatusCommandHandler(
-    IUserRepository repository)
+    IAdministrativeWriter administrativeWriter,
+    ICurrentUser currentUser)
     : ICommandHandler<ChangeUserStatusCommand>
 {
     public async ValueTask<Result> Handle(
         ChangeUserStatusCommand command,
         CancellationToken cancellationToken)
     {
-        var id = new UserId(command.UserId);
-
-        User? user = await repository.GetByIdAsync(id, cancellationToken);
-
-        if (user is null)
+        if (currentUser.UserId is not { } actor)
         {
-            return Result.Failure(UserErrors.NotFound(command.UserId));
+            return Result.Failure(AuthenticationErrors.NotAuthenticated());
         }
 
-        if (!Enum.TryParse<UserStatus>(command.Status, ignoreCase: true, out var newStatus))
+        if (!Enum.TryParse<UserStatus>(command.Status, ignoreCase: true, out var newStatus)
+            || !Enum.IsDefined(newStatus))
         {
             return Result.Failure(UserErrors.InvalidStatus());
         }
 
-        try
-        {
-            user.ChangeStatus(newStatus);
-        }
-        catch (UserException ex)
-        {
-            return Result.Failure(
-                Common.Errors.Error.Validation("Users.InvalidStatusTransition", ex.Message));
-        }
-
-        await repository.SaveChangesAsync(cancellationToken);
-
-        return Result.Success();
+        return await administrativeWriter.SetUserStatusAsync(
+            actor,
+            new UserId(command.UserId),
+            newStatus,
+            cancellationToken);
     }
 }

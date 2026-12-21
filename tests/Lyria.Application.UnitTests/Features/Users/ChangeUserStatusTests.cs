@@ -14,7 +14,9 @@ public sealed class ChangeUserStatusTests
 
     public ChangeUserStatusTests()
     {
-        _handler = new ChangeUserStatusCommandHandler(_repository);
+        _handler = new ChangeUserStatusCommandHandler(
+            new FakeAdministrativeWriter(_repository, new FakeRoleRepository(), new FakeUserRoleRepository(), TimeProvider.System),
+            new FakeCurrentUser { UserId = UserId.New() });
     }
 
     [Fact]

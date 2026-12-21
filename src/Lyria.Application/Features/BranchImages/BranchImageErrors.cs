@@ -36,6 +36,14 @@ public static class BranchImageErrors
         Error.Validation("BranchImage.InvalidSortOrder",
             "El orden de la imagen no puede ser negativo.");
 
+    public static Error GalleryLimitReached(int maxImages) =>
+        Error.Conflict("BranchImage.LimitReached",
+            $"La sede ya tiene el máximo de {maxImages} imágenes activas. Desactive alguna antes de cargar otra.");
+
+    public static Error GalleryBusy() =>
+        Error.Unavailable("BranchImage.GalleryBusy",
+            "La galería de la sede está siendo modificada por otra operación. Intente nuevamente.");
+
     public static Error ImageNotFromBranch(Guid imageId) =>
         Error.NotFound("BranchImage.NotFound",
             "No se encontró la imagen indicada.");

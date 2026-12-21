@@ -74,3 +74,12 @@ Se utiliza `ProblemDetails` con `Status`, `Title`, `Detail` y `Extensions["code"
 - [ADR-003: ASP.NET Core Controllers](ADR-003-controllers.md)
 - [ADR-018: Patrón Result en Application](ADR-018-application-result-pattern.md)
 - [Documentación de API de EstablishmentCategories](../api/establishment-categories-api.md)
+
+## Actualización (2026-12-14) — Fase 8
+
+Enmendado por [ADR-024](ADR-024-authorization-engine.md).
+
+- **Estado real distinto del decidido:** este ADR establece que las escrituras de catálogos **no se exponen por HTTP**. En el código actual **sí se exponen** (por ejemplo `POST/PUT/PATCH` de `establishment-categories`, `restrictions` y `services`) y son accesibles de forma anónima. Es un incumplimiento vigente de esta decisión, pendiente de contención y de protección (entregas 2, 6 y 7).
+- **Decisión de destino:** las escrituras de catálogos requerirán `admin:manage-catalogs` con concesión **Global** (permiso "Solo Global"). Hasta que exista el motor de autorización no deben considerarse protegidas.
+- **Lecturas administrativas:** este ADR separa las consultas públicas de las administrativas. Las lecturas administrativas actuales de `restrictions`, `services` y las de establecimientos y sedes no tienen clasificación definitiva; **no se declaran públicas ni seguras** y permanecen pendientes del análisis del consumo del frontend y la app móvil.
+- **No cambian:** las lecturas públicas de `establishment-categories` y `/api/v1/public/*` siguen siendo públicas.

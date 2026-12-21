@@ -55,3 +55,11 @@ Estos campos requieren un usuario autenticado confiable. No se utilizarán valor
 - Todas las entidades que implementen `IAuditableEntity` obtienen auditoría temporal automática.
 - Los controllers y commands no manejan fechas de auditoría.
 - Las pruebas de auditoría son independientes del reloj real gracias a `TimeProvider`.
+
+## Actualización (2026-12-14) — Fase 8
+
+Enmendado por [ADR-024](ADR-024-authorization-engine.md). **Diseño aprobado; implementación pendiente.**
+
+- La deuda técnica de `CreatedByUserId` / `UpdatedByUserId` sigue **sin implementarse**. Se mantiene la prohibición de valores ficticios (`"system"`, `"admin"`).
+- Para `UserRole` se aprueba el mismo criterio con nombres propios: `OtorgadoPorUsuarioId` (`GrantedByUserId`), `FinalizadoPorUsuarioId` (`EndedByUserId`) y `OrigenAsignacion` (`Origin`). `NULL` significa "sin información verificable" y **no** se atribuye al sistema; las asignaciones nuevas del registro móvil llevan autor `NULL` y `Origin = Registration`, sin inventar valores.
+- Se aprueba conceptualmente la tabla append-only `EventosSeguridad` para auditoría de seguridad (éxitos, denegaciones y fallos). No almacena contraseñas, tokens, códigos ni secretos. **No implementada.** Ver [diseño de autorización](../architecture/authorization-design.md#8-auditoría-de-seguridad-eventosseguridad).

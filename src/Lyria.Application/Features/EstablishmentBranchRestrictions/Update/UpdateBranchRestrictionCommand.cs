@@ -1,5 +1,8 @@
 using Lyria.Application.Abstractions.Messaging;
+using Lyria.Application.Abstractions.Security;
+using Lyria.Application.Common.Authorization;
 using Lyria.Domain.Establishments.Branches;
+using Lyria.Domain.Permissions;
 
 namespace Lyria.Application.Features.EstablishmentBranchRestrictions.Update;
 
@@ -8,4 +11,9 @@ public sealed record UpdateBranchRestrictionCommand(
     Guid RestrictionId,
     RestrictionComplianceLevel ComplianceLevel,
     bool IsCertified,
-    string? Observation) : ICommand;
+    string? Observation) : ICommand,
+    IAuthorizedRequest
+{
+    public IReadOnlyList<AccessRequirement> AccessRequirements =>
+        AdministrativeAccess.ForBranch(PermissionCodes.BranchesManageDietary, BranchId);
+}

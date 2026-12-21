@@ -15,8 +15,12 @@ public interface IAccessTokenService
     /// Emite un access token para el usuario indicado.
     /// </summary>
     /// <param name="userId">Identidad que quedará asociada al token.</param>
+    /// <param name="securityVersion">
+    /// Versión de seguridad VIGENTE de la cuenta al emitir; queda en el claim <c>sv</c>. Debe provenir de la
+    /// lectura de la cuenta que autorizó la emisión, nunca de un valor del cliente.
+    /// </param>
     /// <returns>El token y el instante UTC exacto en que expira.</returns>
-    AccessToken Issue(UserId userId);
+    AccessToken Issue(UserId userId, int securityVersion);
 }
 
 /// <summary>

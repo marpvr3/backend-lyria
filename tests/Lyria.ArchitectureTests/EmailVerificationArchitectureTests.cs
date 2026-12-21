@@ -228,17 +228,60 @@ public class EmailVerificationArchitectureTests
     }
 
     [Fact]
-    public void TheSmtpAdapter_DoesNotLogAnything()
+    public void TheSmtpAdapter_LogsOnlyThroughSmtpEmailLog()
     {
         string source = ReadSourceFile(
             "src", "Lyria.Infrastructure", "Notifications", "SmtpEmailSender.cs");
 
         foreach (string forbidden in new[]
         {
-            "ILogger", "logger.Log", "LogInformation", "LogError", "Console.Write"
+            "logger.Log", "LogInformation", "LogWarning", "LogError", "LogDebug", "Console.Write"
         })
         {
             Assert.DoesNotContain(forbidden, source, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void TheSmtpLogCalls_NeverReceiveSecretsCodeOrRecipient()
+    {
+        string source = ReadSourceFile(
+            "src", "Lyria.Infrastructure", "Notifications", "SmtpEmailSender.cs");
+
+        System.Text.RegularExpressions.MatchCollection calls =
+            System.Text.RegularExpressions.Regex.Matches(
+            source, @"SmtpEmailLog\.\w+\([^;]*\);", System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        Assert.NotEmpty(calls);
+
+        foreach (System.Text.RegularExpressions.Match call in calls)
+        {
+            foreach (string forbidden in new[]
+            {
+                "Password", "Username", "verificationCode", "recipientEmail", "recipientName",
+                "message", "body", "CodeSecret"
+            })
+            {
+                Assert.False(
+                    call.Value.Contains(forbidden, StringComparison.Ordinal),
+                    $"Una llamada a SmtpEmailLog recibe '{forbidden}': {call.Value}");
+            }
+        }
+    }
+
+    [Fact]
+    public void TheSmtpLogMessages_DeclareNoSensitiveParameters()
+    {
+        string source = ReadSourceFile(
+            "src", "Lyria.Infrastructure", "Notifications", "SmtpEmailLog.cs");
+
+        foreach (string forbidden in new[]
+        {
+            "string password", "string username", "string code", "string recipient",
+            "string body", "string secret"
+        })
+        {
+            Assert.DoesNotContain(forbidden, source, StringComparison.OrdinalIgnoreCase);
         }
     }
 

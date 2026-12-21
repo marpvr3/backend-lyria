@@ -85,6 +85,7 @@ public class AuthenticationControllerTests
                 services.AddSingleton<IPasswordHasher>(harness.PasswordHasher);
                 services.AddSingleton<IUserRefreshTokenRepository>(harness.Sessions);
                 services.AddSingleton<IAuthenticationSessionWriter>(harness.Writer);
+                services.AddSingleton<IAuthorizationReadService>(harness.Grants);
             });
         });
 
@@ -598,6 +599,133 @@ public class AuthenticationControllerTests
         Assert.Equal(HttpStatusCode.Unauthorized, await harness.GetMeStatusAsync(token));
     }
 
+    // --- Versión de seguridad (entrega 8.2.1) ---
+
+    [Fact]
+    public async Task Login_TheAccessTokenCarriesTheSecurityVersion_AndStopsWorkingAfterAnInvalidation()
+    {
+        Harness harness = CreateHarness();
+        (string accessToken, _) = await LoginAsync(harness);
+
+        var jwt = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler().ReadJsonWebToken(accessToken);
+        Assert.True(jwt.TryGetPayloadValue("sv", out int version));
+        Assert.Equal(0, version);
+        Assert.Equal(HttpStatusCode.OK, await harness.GetMeStatusAsync(accessToken));
+
+        // Una invalidacion de sesiones (suspension, cambio de contrasena) sube la version de la cuenta.
+        typeof(User).GetProperty(nameof(User.SecurityVersion))!.SetValue(harness.User, 1);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await harness.GetMeStatusAsync(accessToken));
+    }
+
+    [Fact]
+    public async Task Login_AfterAnInvalidation_IssuesATokenWithTheNewVersion_ThatWorks()
+    {
+        Harness harness = CreateHarness();
+        typeof(User).GetProperty(nameof(User.SecurityVersion))!.SetValue(harness.User, 2);
+
+        (string accessToken, _) = await LoginAsync(harness);
+
+        var jwt = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler().ReadJsonWebToken(accessToken);
+        Assert.True(jwt.TryGetPayloadValue("sv", out int version));
+        Assert.Equal(2, version);
+        Assert.Equal(HttpStatusCode.OK, await harness.GetMeStatusAsync(accessToken));
+    }
+
+    [Theory]
+    [InlineData(3, 2)]
+    [InlineData(1, 2)]
+    public async Task Me_WithAnOlderOrNewerVersion_ReturnsUnauthorized(int claimed, int current)
+    {
+        Harness harness = CreateHarness();
+        typeof(User).GetProperty(nameof(User.SecurityVersion))!.SetValue(harness.User, current);
+        string token = TestAccess.CreateToken(
+            harness.Services.GetRequiredService<IConfiguration>(), harness.User!.Id, securityVersion: claimed);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await harness.GetMeStatusAsync(token));
+    }
+
+    [Fact]
+    public async Task Me_WithoutSv_IsUnauthorized_OnceTheVersionIncreased()
+    {
+        Harness harness = CreateHarness();
+        string legacy = TestAccess.CreateToken(
+            harness.Services.GetRequiredService<IConfiguration>(), harness.User!.Id, omitSecurityVersion: true);
+
+        // La aceptacion dentro de la ventana depende de la fecha y se prueba con reloj fijo en
+        // SecurityVersionEndpointsTests; aqui solo se comprueba el rechazo tras subir la version (sin fecha).
+        typeof(User).GetProperty(nameof(User.SecurityVersion))!.SetValue(harness.User, 1);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await harness.GetMeStatusAsync(legacy));
+    }
+
+    // --- Cuenta no activa con token vigente (ADR-024, entrega 8.1) ---
+
+    [Theory]
+    [InlineData(UserStatus.Suspended)]
+    [InlineData(UserStatus.Deleted)]
+    [InlineData(UserStatus.Unverified)]
+    public async Task Me_WithAValidToken_ButANonActiveAccount_ReturnsUnauthorized_WithoutTheProfile(UserStatus status)
+    {
+        Harness harness = CreateHarness(status);
+        string token = harness.CreateToken(subject: harness.User!.Id.Value.ToString());
+
+        harness.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        HttpResponseMessage response = await harness.Client.GetAsync(MePath, TestContext.Current.CancellationToken);
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.DoesNotContain(Email, body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Andres", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(status.ToString(), body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Me_TheSameTokenStopsWorking_WhenTheAccountIsSuspended()
+    {
+        Harness harness = CreateHarness();
+        (string accessToken, _) = await LoginAsync(harness);
+
+        Assert.Equal(HttpStatusCode.OK, await harness.GetMeStatusAsync(accessToken));
+
+        harness.User!.ChangeStatus(UserStatus.Suspended);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await harness.GetMeStatusAsync(accessToken));
+    }
+
+    [Fact]
+    public async Task Me_WhenTheEvaluationFails_Answers500WithoutSecrets_AndNoProfile()
+    {
+        Harness harness = CreateHarness();
+        (string accessToken, _) = await LoginAsync(harness);
+        harness.Grants.Failure = new InvalidOperationException("Server=db.interno;Password=Cl4v3-S1nt3t1c4!");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, MePath);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        HttpResponseMessage response = await harness.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.DoesNotContain("Cl4v3", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(Email, body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AMobileUserWithoutRoles_ReadsItsOwnProfile_ButNotTheAdministrativeEndpoints()
+    {
+        Harness harness = CreateHarness();
+        (string accessToken, _) = await LoginAsync(harness);
+        harness.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        HttpResponseMessage me = await harness.Client.GetAsync(MePath, TestContext.Current.CancellationToken);
+        HttpResponseMessage users = await harness.Client.GetAsync("/api/v1/users", TestContext.Current.CancellationToken);
+        HttpResponseMessage roles = await harness.Client.GetAsync("/api/v1/roles", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, users.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, roles.StatusCode);
+    }
+
     // --- Rate limiting ---
 
     [Fact]
@@ -704,6 +832,7 @@ public class AuthenticationControllerTests
     private sealed class Harness
     {
         public FakeUserRepository Users { get; } = new();
+        public UserRepositoryBackedGrantReader Grants { get; }
         public FakeUserReadService ReadService { get; } = new();
         public FakePasswordHasher PasswordHasher { get; } = new();
         public FakeUserRefreshTokenRepository Sessions { get; } = new();
@@ -715,6 +844,7 @@ public class AuthenticationControllerTests
 
         public Harness()
         {
+            Grants = new UserRepositoryBackedGrantReader(Users);
             Writer = new FakeAuthenticationSessionWriter(Sessions);
         }
 
@@ -753,6 +883,7 @@ public class AuthenticationControllerTests
             }
 
             claims[JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString();
+            claims["sv"] = 0;
 
             DateTime now = DateTime.UtcNow;
 
@@ -871,20 +1002,21 @@ public class AuthenticationControllerTests
     private sealed class FakeAuthenticationSessionWriter(
         FakeUserRefreshTokenRepository sessions) : IAuthenticationSessionWriter
     {
-        public Task CompleteLoginAsync(
+        public Task<SessionWriteOutcome> CompleteLoginAsync(
             User user, UserRefreshToken session, CancellationToken cancellationToken)
         {
             sessions.Add(session);
-            return Task.CompletedTask;
+            return Task.FromResult(SessionWriteOutcome.Committed);
         }
 
-        public Task RotateAsync(
+        public Task<SessionWriteOutcome> RotateAsync(
             UserRefreshToken revokedSession,
             UserRefreshToken createdSession,
+            int expectedSecurityVersion,
             CancellationToken cancellationToken)
         {
             sessions.Add(createdSession);
-            return Task.CompletedTask;
+            return Task.FromResult(SessionWriteOutcome.Committed);
         }
 
         public Task RevokeAsync(

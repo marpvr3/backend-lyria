@@ -180,3 +180,39 @@ Usuario autenticado con privilegios administrativos completos.
 4. No pueden existir asignaciones duplicadas (mismo usuario, rol, alcance).
 5. Un responsable no puede aprobar su propio contenido (separación de funciones).
 6. La asignación debe registrar quién la otorgó y cuándo.
+
+
+## Actualización de la Fase 8 (2026-12-14)
+
+Registrada según [ADR-024](../adr/ADR-024-authorization-engine.md). **Diseño aprobado; implementación pendiente.** Detalle en [Diseño de autorización](../architecture/authorization-design.md) y en la [matriz de endpoints](../architecture/authorization-endpoint-matrix.md).
+
+### Formato y tipos de permiso
+
+- Los códigos usan el formato `area:accion` y son identificadores estables.
+- **Privilegiados "Solo Global"** (exigen una concesión Global): `admin:manage-users`, `admin:manage-roles`, `admin:assign-roles`, `admin:manage-catalogs`, `establishments:create`, `establishments:change-status`, `branches:change-status`.
+- **Con alcance** (Global, Establishment o Branch según el permiso): `establishments:update`, `branches:create`, `branches:update`, `branches:manage-hours`, `branches:manage-services`, `branches:manage-images`, `branches:manage-dietary`.
+- **Base** (se resuelven por identidad, cuenta activa y propiedad; no se almacenan en `RolPermisos`): `profiles:read-own`, `profiles:update-own`, `profiles:manage-dietary-needs` y `media:upload-images` (cualquier cuenta activa puede cargar imágenes; no da ninguna capacidad de gestión).
+
+### Permisos agregados a la matriz
+
+| Permiso | Visitor | User | Manager | Moderator | Admin |
+|---------|---------|------|---------|-----------|-------|
+| `establishments:change-status` | - | - | - | - | SI |
+| `branches:change-status` | - | - | - | - | SI |
+
+Activan o desactivan (`IsActive`) un establecimiento o una sede. **No equivalen** a `establishments:suspend`, que pertenece al flujo de moderación.
+
+### Códigos evaluados y no adoptados
+
+| Código | Motivo |
+|---|---|
+| `admin:change-user-status` | Duplicado de `admin:manage-users` ("gestionar usuarios: consultar, activar, desactivar") |
+| `admin:read-user-roles` | Cubierto por `admin:assign-roles` |
+| `admin:read-user-restrictions`, `admin:manage-user-restrictions` | Contradicen el requisito de privacidad (solo el propio usuario accede a sus preferencias) |
+
+### Reglas adicionales
+
+- Las restricciones alimentarias de un usuario son **solo del propietario**.
+- Un permiso "Solo Global" no se otorga mediante una asignación de alcance Establishment o Branch.
+- La asignación registra quién la otorgó y cuándo mediante `OtorgadoPorUsuarioId`; `NULL` significa "sin información verificable" para filas históricas. **No implementado todavía.**
+- El rol base del usuario móvil puede carecer de permisos y **no puede recibir permisos privilegiados**.

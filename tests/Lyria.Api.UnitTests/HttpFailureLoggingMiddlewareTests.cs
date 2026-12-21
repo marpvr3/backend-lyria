@@ -19,6 +19,14 @@ namespace Lyria.Api.UnitTests;
 
 public class HttpFailureLoggingMiddlewareTests : IDisposable
 {
+    private static readonly string[] SensitiveEmailAndPasswordPaths =
+    [
+        "/api/v1/users/me/email-change/request",
+        "/api/v1/users/me/email-change/confirm",
+        "/api/v1/auth/password-reset/request",
+        "/api/v1/auth/password-reset/confirm"
+    ];
+
     private readonly InMemorySink _memorySink;
     private readonly IHost _host;
     private readonly HttpClient _client;
@@ -105,6 +113,19 @@ public class HttpFailureLoggingMiddlewareTests : IDisposable
                             ctx.Response.ContentType = "application/json";
                             await ctx.Response.WriteAsync("""{"error":"invalid credentials"}""");
                         });
+                        foreach (string sensitivePath in SensitiveEmailAndPasswordPaths)
+                        {
+
+                            endpoints.MapPost(sensitivePath, async (HttpContext ctx) =>
+                            {
+                                using var reader = new StreamReader(ctx.Request.Body);
+                                await reader.ReadToEndAsync();
+                                ctx.Response.StatusCode = 400;
+                                ctx.Response.ContentType = "application/json";
+                                await ctx.Response.WriteAsync("""{"error":"invalid"}""");
+                            });
+                        }
+
                         endpoints.MapPost("/api/login", async (HttpContext ctx) =>
                         {
                             using var reader = new StreamReader(ctx.Request.Body);
@@ -498,6 +519,27 @@ public class HttpFailureLoggingMiddlewareTests : IDisposable
         Assert.NotNull(evt);
         string? responseBody = GetPropertyValue(evt, "ResponseBody");
         Assert.Null(responseBody);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/users/me/email-change/request")]
+    [InlineData("/api/v1/users/me/email-change/confirm")]
+    [InlineData("/api/v1/auth/password-reset/request")]
+    [InlineData("/api/v1/auth/password-reset/confirm")]
+    public async Task EmailChangeAndPasswordResetRoutes_DoNotCaptureBodies_SoNoCredentialsOrCodesReachTheLog(string path)
+    {
+        _memorySink.LogEvents.Clear();
+
+        string json = """{"currentPassword":"Clave-Actual-9","newPassword":"Clave-Nueva-9","newEmail":"a@b.co","email":"a@b.co","code":"123456"}""";
+        await _client.PostAsync(path,
+            new StringContent(json, Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+
+        LogEvent? evt = _memorySink.LogEvents
+            .FirstOrDefault(e => HasProperty(e, "TipoEvento", "HttpFailure"));
+
+        Assert.NotNull(evt);
+        Assert.Null(GetPropertyValue(evt, "RequestBody"));
+        Assert.Null(GetPropertyValue(evt, "ResponseBody"));
     }
 
     [Fact]

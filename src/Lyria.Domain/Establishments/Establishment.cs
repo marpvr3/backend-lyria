@@ -15,6 +15,7 @@ public sealed partial class Establishment : AggregateRoot<EstablishmentId>, IAud
     public const int WebsiteMaxLength = 250;
     public const int InstagramMaxLength = 200;
     public const int LogoUrlMaxLength = 500;
+    public const int LogoStorageKeyMaxLength = 300;
     public const int ContactEmailMaxLength = 254;
     public const int ContactPhoneMaxLength = 30;
 
@@ -25,6 +26,12 @@ public sealed partial class Establishment : AggregateRoot<EstablishmentId>, IAud
     public string? Website { get; private set; }
     public string? Instagram { get; private set; }
     public string? LogoUrl { get; private set; }
+
+    /// <summary>
+    /// Clave relativa del logo en el almacenamiento propio; <c>null</c> si el logo es una URL
+    /// externa o no hay logo.
+    /// </summary>
+    public string? LogoStorageKey { get; private set; }
     public string? ContactEmail { get; private set; }
     public string? ContactPhone { get; private set; }
     public bool IsVerified { get; private set; }
@@ -145,6 +152,12 @@ public sealed partial class Establishment : AggregateRoot<EstablishmentId>, IAud
         string? normalizedContactPhone = NormalizeContactPhone(contactPhone);
         ValidateContactPhone(normalizedContactPhone);
 
+        // Si el logo deja de ser el archivo almacenado, su clave ya no lo describe.
+        if (!string.Equals(normalizedLogoUrl, LogoUrl, StringComparison.Ordinal))
+        {
+            LogoStorageKey = null;
+        }
+
         Name = normalizedName;
         Slug = normalizedSlug;
         Description = normalizedDescription;
@@ -153,6 +166,30 @@ public sealed partial class Establishment : AggregateRoot<EstablishmentId>, IAud
         LogoUrl = normalizedLogoUrl;
         ContactEmail = normalizedContactEmail;
         ContactPhone = normalizedContactPhone;
+    }
+
+    /// <summary>
+    /// Reemplaza el logo por un archivo del almacenamiento propio.
+    /// </summary>
+    public void ReplaceLogo(string logoUrl, string storageKey)
+    {
+        string? normalizedLogoUrl = NormalizeOptionalUrl(logoUrl);
+
+        if (normalizedLogoUrl is null)
+        {
+            throw new EstablishmentException("La URL del logotipo es obligatoria.");
+        }
+
+        ValidateLogoUrl(normalizedLogoUrl);
+
+        if (string.IsNullOrWhiteSpace(storageKey) || storageKey.Length > LogoStorageKeyMaxLength)
+        {
+            throw new EstablishmentException(
+                $"La clave de almacenamiento del logotipo es obligatoria y no puede superar los {LogoStorageKeyMaxLength} caracteres.");
+        }
+
+        LogoUrl = normalizedLogoUrl;
+        LogoStorageKey = storageKey;
     }
 
     public void ChangeCategory(EstablishmentCategoryId categoryId)

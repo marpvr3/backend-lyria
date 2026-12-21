@@ -24,6 +24,16 @@ public sealed class SetBranchImagePrimaryCommandHandler(
                 BranchImageErrors.BranchNotFound(command.BranchId));
         }
 
+        // Mismo bloqueo que usa la carga de imágenes: cambiar la principal y agregar una imagen
+        // no pueden intercalarse. La imagen se lee dentro del bloqueo para no operar sobre datos viejos.
+        await using IAsyncDisposable? gallery =
+            await imageRepository.TryLockGalleryAsync(branchId, cancellationToken);
+
+        if (gallery is null)
+        {
+            return Result.Failure(BranchImageErrors.GalleryBusy());
+        }
+
         var imageId = new BranchImageId(command.ImageId);
 
         BranchImage? image = await imageRepository.GetByIdAsync(imageId, cancellationToken);

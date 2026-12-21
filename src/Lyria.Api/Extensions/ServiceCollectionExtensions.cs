@@ -1,7 +1,9 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Security;
 using Lyria.Application;
 using Lyria.Application.Abstractions.Security;
 using Lyria.Application.Features.BranchSpecialSchedules;
+using Lyria.Application.Features.Media;
 using Lyria.Application.Features.MobileRegistrations;
 using Lyria.Infrastructure;
 using Lyria.Infrastructure.Notifications;
@@ -49,14 +51,34 @@ public static class ServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        // Política del cambio de correo propio: todos los valores tienen un valor por defecto (sin configuración nueva
+        // obligatoria). El HMAC del código reutiliza el secreto de la verificación de correo.
+        services.AddOptions<EmailChangeOptions>()
+            .Bind(configuration.GetSection(EmailChangeOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        // Política del restablecimiento de contraseña: todos los valores tienen un valor por defecto (sin configuración
+        // nueva obligatoria). El HMAC del código reutiliza el secreto de la verificación de correo.
+        services.AddOptions<PasswordResetOptions>()
+            .Bind(configuration.GetSection(PasswordResetOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         // La configuración SMTP no se valida al arrancar: un ambiente que no envía correo
         // no debe impedir el inicio de la API. Un problema de configuración produce un
         // error técnico registrado en el momento del envío, sin exponer detalles al cliente.
         services.AddOptions<EmailOptions>()
             .Bind(configuration.GetSection(EmailOptions.SectionName));
 
+        // El almacenamiento de imágenes no se valida al arrancar: un ambiente que no habilita la carga no
+        // debe impedir el inicio de la API. Sin directorio o URL base, los endpoints de carga responden 503.
+        services.AddOptions<ImageStorageOptions>()
+            .Bind(configuration.GetSection(ImageStorageOptions.SectionName));
+
         services.AddLyriaCors(configuration);
         services.AddLyriaAuthentication();
+        services.AddLyriaAuthorization();
         services.AddLyriaRateLimiting(configuration);
 
         services.AddHttpContextAccessor();

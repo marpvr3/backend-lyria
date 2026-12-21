@@ -10,6 +10,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- El escritor administrativo en memoria se comparte con las pruebas unitarias de Application. -->
+    <Compile Include="..\Lyria.Application.UnitTests\Fakes\FakeAdministrativeWriter.cs" Link="FakeAdministrativeWriter.cs" />
+
+    <!-- Imágenes sintéticas válidas (PNG, JPEG, WebP) compartidas con las pruebas del analizador. -->
+    <Compile Include="..\Lyria.Infrastructure.IntegrationTests\Storage\TestImages.cs" Link="TestImages.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Lyria.Api\Lyria.Api.csproj" />
   </ItemGroup>
 

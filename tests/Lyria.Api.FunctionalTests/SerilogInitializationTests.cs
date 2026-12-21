@@ -178,14 +178,11 @@ public class SerilogInitializationTests
     public void Tests_DoNotLeave_LogFilesInRepository()
     {
         string repositoryRoot = FindRepositoryRoot();
-        string srcLogsPath = Path.Combine(repositoryRoot, "src", "Lyria.Api", "logs");
 
-        // Verificar que no existen archivos de log de Serilog en src/Lyria.Api/logs/.
-        if (Directory.Exists(srcLogsPath))
-        {
-            string[] logFiles = Directory.GetFiles(srcLogsPath, "*.log", SearchOption.AllDirectories);
-            Assert.Empty(logFiles);
-        }
+        // Verificar que las pruebas no crean ni modifican archivos de log en src/Lyria.Api/logs/.
+        // El directorio puede contener logs de ejecuciones manuales de la API o de dotnet ef,
+        // por eso se compara con el estado que tenía al iniciar la suite.
+        Assert.Empty(RepositoryLogsBaseline.ChangesSinceStart());
 
         // Verificar que no existen archivos de log de Serilog en los directorios fuente de tests
         // (excluir bin/ y obj/ que son artefactos de compilación y no se versionan).
@@ -200,21 +197,7 @@ public class SerilogInitializationTests
         }
     }
 
-    private static string FindRepositoryRoot()
-    {
-        string? directory = AppContext.BaseDirectory;
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory, "Lyria.slnx")))
-            {
-                return directory;
-            }
-
-            directory = Directory.GetParent(directory)?.FullName;
-        }
-
-        throw new InvalidOperationException("No se encontró la raíz del repositorio (Lyria.slnx).");
-    }
+    private static string FindRepositoryRoot() => RepositoryLogsBaseline.FindRepositoryRoot();
 
     private static int CountOccurrences(string text, string pattern)
     {

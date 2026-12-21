@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Lyria.Application.Abstractions.Persistence;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,14 @@ public class SerilogConfigurationTests
                     ["Serilog:WriteTo:1:Args:path"] =
                         Path.Combine(Path.GetTempPath(), "lyria-test-logs", "lyria-.log")
                 });
+            });
+
+            // Estas pruebas verifican la configuración, no la consulta: el catálogo se
+            // sustituye por un doble para no depender de un SQL Server con el esquema.
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IEstablishmentCategoryReadService>(
+                    new EmptyEstablishmentCategoryReadService());
             });
         });
     }

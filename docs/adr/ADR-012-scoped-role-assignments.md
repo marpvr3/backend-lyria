@@ -48,3 +48,15 @@ Se adopta un sistema de autorización basado en **roles y permisos con alcance**
 - Mayor complejidad en la lógica de verificación de permisos: cada comprobación debe evaluar el alcance de la asignación.
 - La implementación diferida a Fase 8 significa que las fases anteriores deben diseñarse anticipando este modelo sin implementarlo aún.
 - La trazabilidad de asignaciones facilita auditorías y resolución de conflictos de acceso.
+
+## Actualización (2026-12-14) — Fase 8
+
+Enmendado por [ADR-024](ADR-024-authorization-engine.md). **Arquitectura aprobada; implementación pendiente.**
+
+- **Estado real:** `Role`, `UserRole` y sus endpoints ya existen en el código, pero **sin autorización**: la afirmación "la implementación física de este módulo se difiere a la Fase 8" ya no describe la realidad. Lo que sigue pendiente es el **motor de autorización**, `Permission` y `RolePermission`.
+- **Nomenclatura:** `RoleAssignment` en este ADR equivale a `UserRole` en el código. Se conserva `UserRole`.
+- **Alcance:** vive **exclusivamente en la asignación** (`UserRole`). `Permission` no lleva alcance; el catálogo declara en código qué alcances admite cada permiso. Los permisos administrativos son "Solo Global" y exigen una concesión Global.
+- **`GrantedBy`:** se implementa como `OtorgadoPorUsuarioId` (más `FinalizadoPorUsuarioId` y `OrigenAsignacion`). Las asignaciones históricas conservan `NULL` ("sin información verificable"); no se atribuyen al sistema. **No implementado todavía** (entrega 3).
+- **Duplicados:** el endpoint de asignación actual **no valida** duplicados; el índice único filtrado de asignación vigente forma parte de la entrega 3.
+- **Reactivación:** `UserRole.Activate()` no considera `EndedAtUtc`; una asignación finalizada no podrá reactivarse (entrega 3).
+- **Autoaprobación y autoasignación:** se prohíben mediante las guardas transaccionales descritas en el [diseño de autorización](../architecture/authorization-design.md#7-guardas-contra-escalamiento-de-privilegios).

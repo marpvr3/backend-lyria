@@ -1,3 +1,4 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common;
 using Lyria.Application.Common.Results;
@@ -7,8 +8,10 @@ using Lyria.Application.Features.Restrictions.GetById;
 using Lyria.Application.Features.Restrictions.List;
 using Lyria.Application.Features.Restrictions.Update;
 using Lyria.Application.Features.Restrictions.UpdateStatus;
+using Lyria.Domain.Permissions;
 using Lyria.Domain.Restrictions;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -37,7 +40,12 @@ public sealed class RestrictionsController(IMediator mediator) : ControllerBase
     /// <response code="201">Restricción creada correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="409">Ya existe una restricción con el mismo nombre.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPost]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -104,7 +112,12 @@ public sealed class RestrictionsController(IMediator mediator) : ControllerBase
     /// <response code="200">Restricción encontrada.</response>
     /// <response code="400">Identificador con formato inválido.</response>
     /// <response code="404">No se encontró la restricción.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">Operación contenida: no está habilitada para ningún usuario.</response>
     [HttpGet("{restrictionId}")]
+    [Authorize(Policy = PermissionPolicies.ContainedPolicyName)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<RestrictionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -133,7 +146,12 @@ public sealed class RestrictionsController(IMediator mediator) : ControllerBase
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la restricción.</response>
     /// <response code="409">Ya existe otra restricción con el mismo nombre.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("{restrictionId}")]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -169,7 +187,12 @@ public sealed class RestrictionsController(IMediator mediator) : ControllerBase
     /// <response code="204">Estado actualizado correctamente.</response>
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la restricción.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("{restrictionId}/status")]
+    [Authorize(Policy = PermissionCodes.AdminManageCatalogs)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

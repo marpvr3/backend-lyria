@@ -221,6 +221,29 @@ Implementar la gestión de identidad de usuarios, roles, permisos y scopes de au
 - El scope de autorización se aplica correctamente por recurso.
 - Las pruebas pasan en CI.
 
+### Estado y plan por entregas (2026-12-14)
+
+**Estado real:** la autenticación móvil (JWT, refresh tokens, verificación de correo, registro móvil) y los módulos `User`, `Role` y `UserRole` con sus endpoints **ya existen**, pero **sin autorización**: solo `GET /users/me` y `GET /users/me/restrictions` exigen autenticación. `Permission`, `RolePermission` y el motor de autorización **no están implementados**.
+
+**Enmienda de los entregables anteriores:** el scope se define en la **asignación de rol** (`UserRole`), no en `Permission` ([ADR-024](../adr/ADR-024-authorization-engine.md)).
+
+Diseño aprobado, dividido en diez entregas independientes. Detalle de dependencias, aceptación, pruebas, riesgos y reversión en el [Diseño de autorización](authorization-design.md#15-plan-de-implementación-por-entregas).
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | Diseño y documentación aprobados | Esta actualización |
+| 2 | Contención temporal coordinada | Pendiente; requiere autorización y análisis del consumo |
+| 3 | Dominio y persistencia (`Permission`, `RolePermission`, auditoría de `UserRole`) | Pendiente |
+| 4 | Motor de evaluación (Gate, Behavior, evaluador) | Pendiente |
+| 5 | Aprovisionamiento y protección administrativa (guardas, último administrador, `EventosSeguridad`) | Pendiente |
+| 6 | Protección de usuarios, roles y restricciones | Pendiente |
+| 7 | Protección de establecimientos, sedes y catálogos | Pendiente |
+| 8 | Operaciones propias y seguridad de sesiones | Pendiente |
+| 9 | Integración con frontend y móvil | Pendiente |
+| 10 | Validación de seguridad y despliegue | Pendiente |
+
+**Criterio:** ninguna entrega es apta para producción si deja operaciones administrativas accesibles sin autorización efectiva. La concurrencia del último administrador requiere validación contra SQL Server real; no se acepta SQLite como evidencia.
+
 ---
 
 ## Phase 9 — User Profiles

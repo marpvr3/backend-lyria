@@ -719,3 +719,18 @@ graph TD
 | `VerificationStatus` | Estado de verificación | Establishments | Value object / enum | Sí |
 | `PublicationStatus` | Estado de publicación | Establishments / Media | Value object / enum | Sí |
 | `Favorite` | Favorito | Favorites | Aggregate root | Sí |
+
+
+---
+
+## Actualización de la Fase 8 (2026-12-14)
+
+Según [ADR-024](../adr/ADR-024-authorization-engine.md). **Diseño aprobado; implementación pendiente.**
+
+- **Equivalencia de nombres:** `RoleAssignment` (este documento) = `UserRole` (código, tabla `UsuarioRoles`). Se conserva `UserRole`.
+- **Códigos de permiso:** `area:accion` (por ejemplo `admin:manage-users`), no con puntos.
+- **`RolePermission`:** se materializará como tabla de persistencia `RolPermisos` (clave compuesta `RolId`, `PermisoId`). `Permission` se materializará como `Permisos` con código único y se sembrará solo mediante migraciones controladas.
+- **Alcance:** exclusivamente en `UserRole` (Global, Establishment, Branch); no en `Permission`.
+- **Rol base móvil:** puede carecer de permisos y no puede recibir permisos privilegiados (excepción a "al menos un permiso para ser asignable").
+- **Auditoría:** `UserRole` registra otorgante, quien finaliza y origen; la auditoría de seguridad se centraliza en `EventosSeguridad` (append-only).
+- **Estado actual:** `Permission`, `RolePermission` y `EventosSeguridad` no existen en el código.

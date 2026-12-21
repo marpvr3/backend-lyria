@@ -14,7 +14,9 @@ public sealed class SetRoleActiveStatusTests
 
     public SetRoleActiveStatusTests()
     {
-        _handler = new SetRoleActiveStatusCommandHandler(_repository);
+        _handler = new SetRoleActiveStatusCommandHandler(
+            new FakeAdministrativeWriter(new FakeUserRepository(), _repository, new FakeUserRoleRepository(), TimeProvider.System),
+            new FakeCurrentUser { UserId = Domain.Users.UserId.New() });
     }
 
     [Fact]

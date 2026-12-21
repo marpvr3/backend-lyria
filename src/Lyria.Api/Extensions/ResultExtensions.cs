@@ -27,6 +27,10 @@ internal static class ResultExtensions
             ErrorType.Conflict => StatusCodes.Status409Conflict,
             ErrorType.Forbidden => StatusCodes.Status403Forbidden,
             ErrorType.Failure => StatusCodes.Status500InternalServerError,
+            ErrorType.TooManyRequests => StatusCodes.Status429TooManyRequests,
+            ErrorType.Unavailable => StatusCodes.Status503ServiceUnavailable,
+            ErrorType.PayloadTooLarge => StatusCodes.Status413PayloadTooLarge,
+            ErrorType.UnsupportedMediaType => StatusCodes.Status415UnsupportedMediaType,
             _ => StatusCodes.Status500InternalServerError
         };
 
@@ -49,6 +53,10 @@ internal static class ResultExtensions
         ErrorType.Conflict => "Conflicto",
         ErrorType.Forbidden => "Acceso denegado",
         ErrorType.Failure => "Error interno del servidor",
+        ErrorType.TooManyRequests => "Demasiadas solicitudes",
+        ErrorType.Unavailable => "Servicio no disponible",
+        ErrorType.PayloadTooLarge => "Archivo demasiado grande",
+        ErrorType.UnsupportedMediaType => "Tipo de archivo no permitido",
         _ => "Error interno del servidor"
     };
 }

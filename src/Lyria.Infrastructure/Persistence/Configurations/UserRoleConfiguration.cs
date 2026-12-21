@@ -113,5 +113,57 @@ internal sealed class UserRoleConfiguration
             .HasColumnName("FechaFinalizacion")
             .HasColumnType("datetime2")
             .IsRequired(false);
+
+        // NULL significa "sin información verificable": las asignaciones históricas conservan
+        // NULL en las tres columnas de auditoría y no se atribuyen al sistema.
+        builder.Property(ur => ur.GrantedByUserId)
+            .HasColumnName("OtorgadoPorUsuarioId")
+            .HasConversion(
+                id => id == null ? (Guid?)null : id.Value.Value,
+                value => value == null ? null : new UserId(value.Value))
+            .IsRequired(false);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(ur => ur.GrantedByUserId)
+            .HasConstraintName("FK_UsuarioRoles_Usuarios_OtorgadoPorUsuarioId")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(ur => ur.GrantedByUserId)
+            .HasDatabaseName("IX_UsuarioRoles_OtorgadoPorUsuarioId")
+            .HasFilter("[OtorgadoPorUsuarioId] IS NOT NULL");
+
+        builder.Property(ur => ur.EndedByUserId)
+            .HasColumnName("FinalizadoPorUsuarioId")
+            .HasConversion(
+                id => id == null ? (Guid?)null : id.Value.Value,
+                value => value == null ? null : new UserId(value.Value))
+            .IsRequired(false);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(ur => ur.EndedByUserId)
+            .HasConstraintName("FK_UsuarioRoles_Usuarios_FinalizadoPorUsuarioId")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(ur => ur.EndedByUserId)
+            .HasDatabaseName("IX_UsuarioRoles_FinalizadoPorUsuarioId")
+            .HasFilter("[FinalizadoPorUsuarioId] IS NOT NULL");
+
+        builder.Property(ur => ur.Origin)
+            .HasColumnName("OrigenAsignacion")
+            .HasMaxLength(20)
+            .IsUnicode(false)
+            .HasConversion<string>()
+            .IsRequired(false);
+
+        // Una sola asignación vigente por usuario, rol y alcance (regla 49). Las asignaciones
+        // finalizadas o desactivadas no participan. En SQL Server los NULL de
+        // EstablecimientoId y SedeId se consideran iguales en un índice único, por lo que
+        // las asignaciones Global y Establishment también quedan cubiertas.
+        builder.HasIndex(ur => new { ur.UserId, ur.RoleId, ur.ScopeType, ur.EstablishmentId, ur.BranchId })
+            .IsUnique()
+            .HasDatabaseName("UX_UsuarioRoles_Vigente")
+            .HasFilter("[Activo] = 1 AND [FechaFinalizacion] IS NULL");
     }
 }

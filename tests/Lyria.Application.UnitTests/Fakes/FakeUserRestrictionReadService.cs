@@ -22,6 +22,35 @@ internal sealed class FakeUserRestrictionReadService : IUserRestrictionReadServi
         return Task.FromResult(found);
     }
 
+    /// <summary>
+    /// Nombre completo por usuario activo. Un usuario que no está sembrado aquí se
+    /// comporta como inexistente o inactivo.
+    /// </summary>
+    public Dictionary<Guid, string> ActiveUsers { get; } = [];
+
+    public List<(UserId UserId, CancellationToken Token)> ActiveUserCalls { get; } = [];
+
+    public Task<IReadOnlyList<CurrentUserRestrictionResponse>> ListByActiveUserAsync(
+        UserId userId,
+        CancellationToken cancellationToken)
+    {
+        ActiveUserCalls.Add((userId, cancellationToken));
+
+        if (!ActiveUsers.TryGetValue(userId.Value, out string? fullName))
+        {
+            return Task.FromResult<IReadOnlyList<CurrentUserRestrictionResponse>>([]);
+        }
+
+        IReadOnlyList<CurrentUserRestrictionResponse> found = _responses
+            .Where(r => r.UserId == userId.Value)
+            .Select(r => new CurrentUserRestrictionResponse(
+                fullName, r.RestrictionName, r.RestrictionId))
+            .Distinct()
+            .ToList();
+
+        return Task.FromResult(found);
+    }
+
     public Task<UserRestrictionResponse?> GetByIdsAsync(
         UserId userId,
         RestrictionId restrictionId,

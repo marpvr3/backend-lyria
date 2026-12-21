@@ -112,8 +112,155 @@ public class RemoveCodeFromRolesMigrationTests
     {
         string snapshot = ReadSnapshotFile();
 
-        Assert.DoesNotContain("UX_Roles_Codigo", snapshot, StringComparison.Ordinal);
-        Assert.DoesNotContain("HasColumnName(\"Codigo\")", snapshot, StringComparison.Ordinal);
+        // La aserción no debe cumplirse por vacuidad: el snapshot tiene que declarar Role.
+        Assert.NotEmpty(ExtractRoleBlocks(snapshot));
+        Assert.Empty(FindRoleCodeMappings(snapshot));
+    }
+
+    // --- Evidencia de que la aserción sigue detectando Role.Code y admite otras entidades ---
+
+    [Fact]
+    public void RoleCodeMappingCheck_DetectsAColumnMappedFromRole()
+    {
+        string snapshot = RoleBlock(
+            """
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnName("Codigo");
+            """);
+
+        Assert.NotEmpty(FindRoleCodeMappings(snapshot));
+    }
+
+    [Fact]
+    public void RoleCodeMappingCheck_DetectsACodePropertyOnRole_EvenWithAnotherColumnName()
+    {
+        string snapshot = RoleBlock(
+            """
+                    b.Property<string>("Code")
+                        .HasColumnName("Otro");
+            """);
+
+        Assert.NotEmpty(FindRoleCodeMappings(snapshot));
+    }
+
+    [Fact]
+    public void RoleCodeMappingCheck_DetectsTheRoleCodeUniqueIndexAnywhere()
+    {
+        string snapshot = RoleBlock("""b.Property<string>("Name");""") +
+            """
+                modelBuilder.Entity("Lyria.Domain.Otra", b =>
+                {
+                    b.HasIndex("Code").IsUnique().HasDatabaseName("UX_Roles_Codigo");
+                });
+            """;
+
+        Assert.NotEmpty(FindRoleCodeMappings(snapshot));
+    }
+
+    [Fact]
+    public void RoleCodeMappingCheck_DetectsACodeMappingInASecondRoleBlock()
+    {
+        string snapshot =
+            RoleBlock("""b.Property<string>("Name");""") +
+            RoleBlock("""b.Property<string>("X").HasColumnName("Codigo");""");
+
+        Assert.NotEmpty(FindRoleCodeMappings(snapshot));
+    }
+
+    [Fact]
+    public void RoleCodeMappingCheck_AllowsACodigoColumnInOtherEntities()
+    {
+        string snapshot =
+            RoleBlock("""b.Property<string>("Name").HasColumnName("Nombre");""") +
+            """
+                modelBuilder.Entity("Lyria.Domain.Permissions.Permission", b =>
+                {
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnName("Codigo");
+                });
+
+                modelBuilder.Entity("Lyria.Domain.Roles.RolePermissions.RolePermission", b =>
+                {
+                    b.Property<string>("Code").HasColumnName("Codigo");
+                });
+            """;
+
+        Assert.Empty(FindRoleCodeMappings(snapshot));
+    }
+
+    [Fact]
+    public void RoleCodeMappingCheck_DoesNotConfuseRoleWithEntitiesWhoseNameStartsWithRole()
+    {
+        string snapshot = RoleBlock("""b.Property<string>("Name");""") +
+            """
+                modelBuilder.Entity("Lyria.Domain.Roles.RolePermissions.RolePermission", b =>
+                {
+                    b.Property<string>("Code").HasColumnName("Codigo");
+                });
+            """;
+
+        Assert.Single(ExtractRoleBlocks(snapshot));
+        Assert.Empty(FindRoleCodeMappings(snapshot));
+    }
+
+    private const string RoleEntityHeader =
+        "modelBuilder.Entity(\"Lyria.Domain.Roles.Role\", b =>";
+
+    private static string RoleBlock(string body) =>
+        $"{RoleEntityHeader}\n{{\n{body}\n}});\n";
+
+    /// <summary>
+    /// Devuelve el texto de cada bloque de la entidad Role del snapshot: desde su cabecera hasta
+    /// la siguiente declaración de entidad. La comilla de cierre de la cabecera evita confundirla
+    /// con entidades cuyo nombre empieza por Role (por ejemplo RolePermission).
+    /// </summary>
+    private static List<string> ExtractRoleBlocks(string snapshot)
+    {
+        List<string> blocks = [];
+        int start = snapshot.IndexOf(RoleEntityHeader, StringComparison.Ordinal);
+
+        while (start >= 0)
+        {
+            int bodyStart = start + RoleEntityHeader.Length;
+            int next = snapshot.IndexOf("modelBuilder.Entity(", bodyStart, StringComparison.Ordinal);
+            int end = next >= 0 ? next : snapshot.Length;
+
+            blocks.Add(snapshot[start..end]);
+            start = snapshot.IndexOf(RoleEntityHeader, bodyStart, StringComparison.Ordinal);
+        }
+
+        return blocks;
+    }
+
+    /// <summary>
+    /// Mapeos de Role.Code que no deben reaparecer. Otras entidades pueden mapear una columna
+    /// Codigo, por lo que solo se inspeccionan los bloques de Role y el índice histórico de Roles.
+    /// </summary>
+    private static List<string> FindRoleCodeMappings(string snapshot)
+    {
+        List<string> violations = [];
+
+        if (snapshot.Contains("UX_Roles_Codigo", StringComparison.Ordinal))
+        {
+            violations.Add("Índice UX_Roles_Codigo");
+        }
+
+        foreach (string block in ExtractRoleBlocks(snapshot))
+        {
+            if (block.Contains("HasColumnName(\"Codigo\")", StringComparison.Ordinal))
+            {
+                violations.Add("Role mapea una columna Codigo");
+            }
+
+            if (block.Contains("Property<string>(\"Code\")", StringComparison.Ordinal))
+            {
+                violations.Add("Role declara la propiedad Code");
+            }
+        }
+
+        return violations;
     }
 
     [Fact]

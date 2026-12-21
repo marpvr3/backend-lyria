@@ -9,6 +9,12 @@ public static class UserRoleErrors
             "UserRoles.NotFound",
             $"No se encontró la asignación de rol con ID '{id}'.");
 
+    /// <summary>Ya existe una asignación vigente del rol para el usuario con el mismo alcance.</summary>
+    public static Error AlreadyAssigned() =>
+        Error.Conflict(
+            "UserRoles.AlreadyAssigned",
+            "El usuario ya tiene una asignación vigente de ese rol con el mismo alcance.");
+
     public static Error UserNotFound(Guid userId) =>
         Error.NotFound(
             "UserRoles.UserNotFound",

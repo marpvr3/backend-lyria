@@ -158,13 +158,13 @@ public class DatabaseMigrationArchitectureTests
     {
         string sourceDirectory = Path.Combine(SourceRoot, "src");
 
+        // Las migraciones generadas por EF Core contienen SQL propio de cada
+        // cambio de esquema y se revisan por separado.
         return Directory.EnumerateFiles(sourceDirectory, "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
                 StringComparison.Ordinal))
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
                 StringComparison.Ordinal))
-            // Las migraciones generadas por EF Core contienen SQL propio de cada
-            // cambio de esquema y se revisan por separado.
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}",
                 StringComparison.Ordinal));
     }

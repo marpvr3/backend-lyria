@@ -16,9 +16,12 @@ internal sealed class FakeAccessTokenService : IAccessTokenService
 
     public List<UserId> IssuedFor { get; } = [];
 
-    public AccessToken Issue(UserId userId)
+    public List<int> SecurityVersions { get; } = [];
+
+    public AccessToken Issue(UserId userId, int securityVersion)
     {
         IssuedFor.Add(userId);
+        SecurityVersions.Add(securityVersion);
 
         return new AccessToken($"access-token-{userId.Value}", ExpiresAtUtc);
     }
@@ -115,38 +118,58 @@ internal sealed class FakeAuthenticationSessionWriter : IAuthenticationSessionWr
     public UserRefreshToken? RevokedSession { get; private set; }
     public UserRefreshToken? CreatedSession { get; private set; }
 
-    public Task CompleteLoginAsync(
+    /// <summary>Resultado que devuelve el escritor (simula una invalidación o suspensión concurrente).</summary>
+    public SessionWriteOutcome Outcome { get; set; } = SessionWriteOutcome.Committed;
+
+    public int? ExpectedSecurityVersion { get; private set; }
+
+    public Task<SessionWriteOutcome> CompleteLoginAsync(
         User user,
         UserRefreshToken session,
         CancellationToken cancellationToken)
     {
         if (FailureToThrow is not null)
         {
-            return Task.FromException(FailureToThrow);
+            return Task.FromException<SessionWriteOutcome>(FailureToThrow);
+        }
+
+        ExpectedSecurityVersion = user.SecurityVersion;
+
+        if (Outcome != SessionWriteOutcome.Committed)
+        {
+            return Task.FromResult(Outcome);
         }
 
         LoginCommitted = true;
         CommittedUser = user;
         CommittedSession = session;
 
-        return Task.CompletedTask;
+        return Task.FromResult(SessionWriteOutcome.Committed);
     }
 
-    public Task RotateAsync(
+    public Task<SessionWriteOutcome> RotateAsync(
         UserRefreshToken revokedSession,
         UserRefreshToken createdSession,
+        int expectedSecurityVersion,
         CancellationToken cancellationToken)
     {
         if (FailureToThrow is not null)
         {
-            return Task.FromException(FailureToThrow);
+            return Task.FromException<SessionWriteOutcome>(FailureToThrow);
+        }
+
+        ExpectedSecurityVersion = expectedSecurityVersion;
+
+        if (Outcome != SessionWriteOutcome.Committed)
+        {
+            return Task.FromResult(Outcome);
         }
 
         RotationCommitted = true;
         RevokedSession = revokedSession;
         CreatedSession = createdSession;
 
-        return Task.CompletedTask;
+        return Task.FromResult(SessionWriteOutcome.Committed);
     }
 
     public Task RevokeAsync(
@@ -171,4 +194,7 @@ internal sealed class FakeAuthenticationSessionWriter : IAuthenticationSessionWr
 internal sealed class FakeCurrentUser : ICurrentUser
 {
     public UserId? UserId { get; set; }
+
+    /// <summary>Por defecto acredita la versión 0, la de toda cuenta que nunca invalidó sus sesiones.</summary>
+    public SecurityVersionClaim SecurityVersion { get; set; } = SecurityVersionClaim.ForVersion(0);
 }

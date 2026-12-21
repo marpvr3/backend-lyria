@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lyria.Api.Controllers.V1;
 using Lyria.Application.Abstractions.Persistence;
 using Lyria.Application.Features.BranchImages;
 using Lyria.Domain.Establishments;
@@ -17,6 +18,8 @@ namespace Lyria.Api.FunctionalTests;
 public class BranchImagesControllerTests
 {
     private readonly HttpClient _client;
+    private readonly TestAccess _access = TestAccess.Everything();
+    private readonly WebApplicationFactory<Program> _factory;
 
     private static readonly Guid BranchIdGuid = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
 
@@ -38,7 +41,7 @@ public class BranchImagesControllerTests
         var imageRepository = new FakeBranchImageRepository();
         var imageReadService = new FakeBranchImageReadService(BranchIdGuid);
 
-        _client = factory.WithWebHostBuilder(builder =>
+        WebApplicationFactory<Program> configuredFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -51,46 +54,14 @@ public class BranchImagesControllerTests
 
             builder.ConfigureServices(services =>
             {
+                _access.Install(services);
                 services.AddSingleton<IEstablishmentBranchRepository>(branchRepository);
                 services.AddSingleton<IBranchImageRepository>(imageRepository);
                 services.AddSingleton<IBranchImageReadService>(imageReadService);
             });
-        }).CreateClient();
-    }
-
-    [Fact]
-    public async Task Get_Returns200()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{BranchIdGuid}/images",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal(BranchIdGuid.ToString(), doc.RootElement.GetProperty("branchId").GetString());
-        Assert.True(doc.RootElement.GetProperty("images").GetArrayLength() > 0);
-    }
-
-    [Fact]
-    public async Task Get_BranchNotFound_Returns404()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.NewGuid()}/images",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_EmptyBranchId_Returns400()
-    {
-        var response = await _client.GetAsync(
-            $"/api/v1/branches/{Guid.Empty}/images",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        });
+        _factory = configuredFactory;
+        _client = _access.CreateClient(configuredFactory);
     }
 
     [Fact]
@@ -380,7 +351,7 @@ public class BranchImagesControllerTests
     }
 
     [Fact]
-    public async Task Swagger_ContainsSixEndpoints()
+    public async Task Swagger_ContainsSevenEndpoints()
     {
         var response = await _client.GetAsync(
             "/swagger/v1/swagger.json", TestContext.Current.CancellationToken);
@@ -403,7 +374,7 @@ public class BranchImagesControllerTests
             }
         }
 
-        Assert.Equal(6, imageEndpoints);
+        Assert.Equal(7, imageEndpoints);
     }
 
     [Fact]
@@ -427,6 +398,42 @@ public class BranchImagesControllerTests
     }
 
     // Fake implementations
+
+    // --- Contrato de lecturas CONTENIDAS (recuperado de las pruebas HTTP retiradas en la entrega 7) ---
+    // Por HTTP esta ruta responde 401/403 (CatalogAndEstablishmentEndpointsTests). Aquí se invoca la acción
+    // con el pipeline real sin autorización para conservar el contrato de negocio.
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Contract_GetByBranch_ReturnsTheBranchAndItsImages()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchImagesController>(
+            _factory, c => c.GetByBranch(BranchIdGuid, Token));
+
+        Assert.Equal(200, outcome.Status);
+        Assert.Equal(BranchIdGuid.ToString(), outcome.Json.GetProperty("branchId").GetString());
+        Assert.True(outcome.Json.GetProperty("images").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task Contract_GetByBranch_UnknownBranch_Answers404()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchImagesController>(
+            _factory, c => c.GetByBranch(Guid.NewGuid(), Token));
+
+        Assert.Equal(404, outcome.Status);
+    }
+
+    [Fact]
+    public async Task Contract_GetByBranch_EmptyBranchId_Answers400()
+    {
+        var outcome = await ControllerInvoker.InvokeAsync<BranchImagesController>(
+            _factory, c => c.GetByBranch(Guid.Empty, Token));
+
+        Assert.Equal(400, outcome.Status);
+    }
+
 
     private sealed class FakeBranchRepository : IEstablishmentBranchRepository
     {
@@ -467,9 +474,18 @@ public class BranchImagesControllerTests
             return Task.FromResult(result);
         }
 
+        public Task<IAsyncDisposable?> TryLockGalleryAsync(
+            EstablishmentBranchId branchId, CancellationToken cancellationToken)
+            => Task.FromResult<IAsyncDisposable?>(new NoLock());
+
         public void Add(BranchImage image) => _images.Add(image);
 
         public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        private sealed class NoLock : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FakeBranchImageReadService : IBranchImageReadService

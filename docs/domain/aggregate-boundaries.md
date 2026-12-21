@@ -86,6 +86,9 @@ Unverified → Active → Suspended → Deleted
 - No puede contener el mismo `PermissionId` dos veces.
 - Un rol debe tener al menos un permiso para ser asignable.
 
+> **Excepción formal (2026-12-14, [ADR-024](../adr/ADR-024-authorization-engine.md); implementación pendiente):** el **rol base del usuario móvil** (el configurado en `MobileRegistration:DefaultRoleId`) **puede carecer de permisos**, porque las operaciones propias (`profiles:*`) se resuelven por identidad autenticada, cuenta activa y propiedad. Ese rol **no puede recibir permisos privilegiados**; se comprueba al registrar, al asignar y al modificar roles, permisos o asignaciones. La regla "al menos un permiso para ser asignable" rige para los demás roles.
+> **Estado actual:** `Permission` y `RolePermission` aún no existen en el código; hoy `Role` no contiene permisos.
+
 ---
 
 ### 2.2b Permission (Identity & Access)
@@ -127,6 +130,8 @@ Unverified → Active → Suspended → Deleted
 - El alcance `Global` no lleva referencia a establecimiento ni sede.
 - El alcance `Establishment` requiere un `EstablishmentId` válido.
 - El alcance `Branch` requiere un `BranchId` válido.
+
+> **Nota de implementación (2026-12-14):** en el código este agregado se denomina `UserRole` (tabla `UsuarioRoles`). Se conserva ese nombre. El alcance reside solo en la asignación. Se amplía (diseño aprobado, **no implementado**) con `OtorgadoPorUsuarioId`, `FinalizadoPorUsuarioId` y `OrigenAsignacion`; `NULL` = "sin información verificable". Una asignación finalizada no puede reactivarse. Ver [Diseño de autorización](../architecture/authorization-design.md).
 
 ---
 

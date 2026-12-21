@@ -7,6 +7,7 @@ using Lyria.Application.Features.EstablishmentBranches;
 using Lyria.Application.Features.Establishments;
 using Lyria.Application.Features.Users;
 using Lyria.Application.Features.UserRoles;
+using Lyria.Application.UnitTests.Fakes;
 using Lyria.Domain.Establishments;
 using Lyria.Domain.Establishments.Branches;
 using Lyria.Domain.Roles;
@@ -30,6 +31,7 @@ public class UserRolesControllerTests
     private static readonly Guid NonExistentUserRoleId = Guid.Parse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
 
     private readonly HttpClient _client;
+    private readonly TestAccess _access = new(Lyria.Domain.Users.UserId.New(), administrator: true);
 
     private static string BasePath(Guid userId) => $"/api/v1/users/{userId}/roles";
 
@@ -96,10 +98,13 @@ public class UserRolesControllerTests
                 services.AddSingleton<IUserRoleReadService>(fakeUserRoleReadService);
                 services.AddSingleton<IEstablishmentReadService>(fakeEstablishmentReadService);
                 services.AddSingleton<IEstablishmentBranchReadService>(fakeBranchReadService);
+                _access.Install(services);
+                services.AddSingleton<IAdministrativeWriter>(new FakeAdministrativeWriter(
+                    fakeUserRepository, fakeRoleRepository, fakeUserRoleRepository, TimeProvider.System));
             });
         });
 
-        _client = configuredFactory.CreateClient();
+        _client = _access.CreateClient(configuredFactory);
     }
 
     // --- GET /api/v1/users/{userId}/roles ---
@@ -452,6 +457,7 @@ public class UserRolesBranchScopeControllerTests
     private static readonly Guid BranchId1 = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
     private readonly HttpClient _client;
+    private readonly TestAccess _access = new(Lyria.Domain.Users.UserId.New(), administrator: true);
 
     public UserRolesBranchScopeControllerTests(WebApplicationFactory<Program> factory)
     {
@@ -486,7 +492,7 @@ public class UserRolesBranchScopeControllerTests
             null, null, null, null, "Calle 1", null, null, null, null, null,
             0m, 0, true, "America/Bogota", DateTime.UtcNow, null));
 
-        _client = factory.WithWebHostBuilder(builder =>
+        var factoryBuilder = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) =>
             {
@@ -507,8 +513,12 @@ public class UserRolesBranchScopeControllerTests
                 services.AddSingleton<IUserRoleReadService>(fakeUserRoleReadService);
                 services.AddSingleton<IEstablishmentReadService>(fakeEstService);
                 services.AddSingleton<IEstablishmentBranchReadService>(fakeBranchService);
+                _access.Install(services);
+                services.AddSingleton<IAdministrativeWriter>(new FakeAdministrativeWriter(
+                    fakeUserRepo, fakeRoleRepo, fakeUserRoleRepo, TimeProvider.System));
             });
-        }).CreateClient();
+        });
+        _client = _access.CreateClient(factoryBuilder);
     }
 
     [Fact]

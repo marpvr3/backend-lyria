@@ -75,6 +75,12 @@ internal sealed class EstablishmentConfiguration
             .IsUnicode(false)
             .IsRequired(false);
 
+        builder.Property(e => e.LogoStorageKey)
+            .HasColumnName("LogoClaveAlmacenamiento")
+            .HasMaxLength(Establishment.LogoStorageKeyMaxLength)
+            .IsUnicode(false)
+            .IsRequired(false);
+
         builder.Property(e => e.ContactEmail)
             .HasColumnName("EmailContacto")
             .HasMaxLength(Establishment.ContactEmailMaxLength)

@@ -77,6 +77,23 @@ public sealed class RegisterMobileUserTests
         new("Andres", "Perez", "andres@email.com", PlainPassword,
             "3001234567", new DateOnly(1978, 12, 25), null, restrictionIds);
 
+    // --- Rol predeterminado con permisos privilegiados (rechazado por el punto de escritura) ---
+
+    [Fact]
+    public async Task Handle_WhenTheWriterRejectsAPrivilegedDefaultRole_AnswersTheGenericRoleConfigurationError()
+    {
+        _writer.FailureToThrow = new Lyria.Application.Abstractions.Persistence.MobileRegistrationUnavailableException();
+
+        Result<MobileRegistrationResponse> result = await CreateHandler()
+            .Handle(CommandWith(), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("MobileRegistrations.RoleConfigurationError", result.Error.Code);
+        Assert.False(_writer.Committed);
+        Assert.Empty(_emailSender.SentEmails);
+        Assert.DoesNotContain(_defaults.DefaultRoleId, result.Error.Description, StringComparison.Ordinal);
+    }
+
     // --- Registros válidos ---
 
     [Fact]
@@ -90,6 +107,19 @@ public sealed class RegisterMobileUserTests
         Assert.Empty(result.Value.RestrictionIds);
         Assert.Empty(_writer.CommittedUserRestrictions);
         Assert.Equal(nameof(UserStatus.Unverified), result.Value.Status);
+    }
+
+    [Fact]
+    public async Task Handle_AssignsTheDefaultRole_WithRegistrationOriginAndNoVerifiableAuthor()
+    {
+        Result<MobileRegistrationResponse> result = await CreateHandler()
+            .Handle(CommandWith(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        UserRole userRole = Assert.IsType<UserRole>(_writer.CommittedUserRole);
+        Assert.Equal(UserRoleOrigin.Registration, userRole.Origin);
+        Assert.Null(userRole.GrantedByUserId);
+        Assert.Null(userRole.EndedByUserId);
     }
 
     [Fact]

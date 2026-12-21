@@ -17,7 +17,9 @@ public sealed class FinalizeUserRoleTests
 
     public FinalizeUserRoleTests()
     {
-        _handler = new FinalizeUserRoleCommandHandler(_repository, _timeProvider);
+        _handler = new FinalizeUserRoleCommandHandler(
+            new FakeAdministrativeWriter(new FakeUserRepository(), new FakeRoleRepository(), _repository, _timeProvider),
+            new FakeCurrentUser { UserId = Domain.Users.UserId.New() });
     }
 
     [Fact]

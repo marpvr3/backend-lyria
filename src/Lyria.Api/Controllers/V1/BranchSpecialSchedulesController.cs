@@ -1,10 +1,13 @@
+using Lyria.Api.Authorization;
 using Lyria.Api.Extensions;
 using Lyria.Application.Common.Results;
 using Lyria.Application.Features.BranchSpecialSchedules;
 using Lyria.Application.Features.BranchSpecialSchedules.GetByRange;
 using Lyria.Application.Features.BranchSpecialSchedules.Replace;
 using Lyria.Application.Features.BranchSpecialSchedules.UpdateTimeZone;
+using Lyria.Domain.Permissions;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lyria.Api.Controllers.V1;
@@ -28,7 +31,12 @@ public sealed class BranchSpecialSchedulesController(IMediator mediator) : Contr
     /// <response code="200">Horarios especiales de la sede.</response>
     /// <response code="400">Parámetros de consulta inválidos.</response>
     /// <response code="404">No se encontró la sede indicada.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">Operación contenida: no está habilitada para ningún usuario.</response>
     [HttpGet("api/v1/branches/{branchId}/special-schedules")]
+    [Authorize(Policy = PermissionPolicies.ContainedPolicyName)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<BranchSpecialSchedulesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -65,7 +73,12 @@ public sealed class BranchSpecialSchedulesController(IMediator mediator) : Contr
     /// <response code="400">Datos de entrada inválidos.</response>
     /// <response code="404">No se encontró la sede indicada.</response>
     /// <response code="409">Franjas superpuestas o conflicto con día cerrado.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPut("api/v1/branches/{branchId}/special-schedules/{date}")]
+    [Authorize(Policy = PermissionCodes.BranchesManageHours)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -109,7 +122,12 @@ public sealed class BranchSpecialSchedulesController(IMediator mediator) : Contr
     /// <response code="204">Zona horaria actualizada correctamente.</response>
     /// <response code="400">Zona horaria inválida.</response>
     /// <response code="404">No se encontró la sede indicada.</response>
+    /// <response code="401">La solicitud no presenta un access token válido o la cuenta no está activa.</response>
+    /// <response code="403">El usuario autenticado no tiene el permiso o el alcance necesarios.</response>
     [HttpPatch("api/v1/branches/{branchId}/time-zone")]
+    [Authorize(Policy = PermissionCodes.BranchesUpdate)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
