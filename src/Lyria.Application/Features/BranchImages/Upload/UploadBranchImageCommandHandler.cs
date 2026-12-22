@@ -94,6 +94,7 @@ public sealed class UploadBranchImageCommandHandler(
         // se retira para que no quede publicado sin una imagen que lo referencie.
         try
         {
+            // La auditoría (beforeSave) se guarda en la misma transacción que la imagen.
             Result<BranchImage> registered = await BranchImageRegistration.RegisterAsync(
                 imageRepository,
                 imageId,
@@ -107,7 +108,6 @@ public sealed class UploadBranchImageCommandHandler(
                 image.MimeType,
                 policy.MaxActiveImagesPerBranch,
                 promoteWhenNoPrimary: canManage,
-                // La auditoría se guarda en la misma transacción que la imagen.
                 beforeSave: saved => events.Stage(SecurityEventDraft.Create(
                     SecurityEventTypes.ImageUploaded,
                     SecurityEventOutcome.Succeeded,

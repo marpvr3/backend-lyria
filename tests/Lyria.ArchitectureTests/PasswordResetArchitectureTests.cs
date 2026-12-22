@@ -81,14 +81,14 @@ public class PasswordResetArchitectureTests
     }
 
     [Fact]
-    public void TheEndpointInventory_IsExactlyEightyNine_TheTwoOfTheImageUploadAddedToTheEightySeven()
+    public void TheEndpointInventory_IsExactlyNinety_ThePublicBranchesMapAddedToTheEightyNine()
     {
         int endpoints = ApiAssembly.GetTypes()
             .Where(t => typeof(ControllerBase).IsAssignableFrom(t))
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .Count(m => m.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>().Any());
 
-        Assert.Equal(89, endpoints);
+        Assert.Equal(90, endpoints);
     }
 
     [Fact]
