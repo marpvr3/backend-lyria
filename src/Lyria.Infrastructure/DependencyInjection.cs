@@ -68,6 +68,7 @@ public static class DependencyInjection
 
         services.AddScoped<IPublicEstablishmentReadService, PublicEstablishmentReadService>();
         services.AddScoped<IPublicBranchReadService, PublicBranchReadService>();
+        services.AddScoped<IPublicBranchMapReadService, PublicBranchMapReadService>();
         services.AddScoped<IPublicCatalogReadService, PublicCatalogReadService>();
 
         services.AddScoped<IUserRepository, UserRepository>();
